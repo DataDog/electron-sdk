@@ -27,6 +27,11 @@ export const BatchUploadFrequencies = {
 export type BatchSize = keyof typeof BatchSizes;
 export type UploadFrequency = keyof typeof BatchUploadFrequencies;
 
+/** Additional main-process RUM event types that can carry evaluated feature flags. */
+export type FeatureFlagsForEvents = 'resource' | 'vital';
+
+const VALID_FEATURE_FLAG_EVENTS: readonly FeatureFlagsForEvents[] = ['resource', 'vital'];
+
 export interface TraceSamplingRule {
   /** Percentage of matching traces to keep, between 0 and 100. */
   sampleRate: number;
@@ -88,6 +93,14 @@ export interface InitConfiguration {
    * @example trackingConsent: 'pending'
    */
   trackingConsent?: TrackingConsent;
+  /**
+   * Include evaluated feature flags on these additional main-process RUM event types.
+   * Views and errors always include flags. Defaults to `[]`; renderer events use the Browser RUM SDK configuration.
+   * Unsupported entries are reported and ignored. Non-array values other than `null` or `undefined` are reported
+   * and fall back to `[]` without aborting `init()`.
+   * @example trackFeatureFlagsForEvents: ['resource', 'vital']
+   */
+  trackFeatureFlagsForEvents?: FeatureFlagsForEvents[];
   /**
    * Percentage of main-process and renderer logs to send (0–100), defaults to `100`.
    * Applied independently to each log.
@@ -171,6 +184,7 @@ export interface Configuration {
   proxy?: string;
   sessionSampleRate: number;
   trackingConsent: TrackingConsent;
+  trackFeatureFlagsForEvents: FeatureFlagsForEvents[];
   logsSampleRate: number;
   traceSampleRate: number;
   traceSamplingRules: TraceSamplingRule[];
@@ -301,6 +315,21 @@ function isValidTraceSamplingRule(value: unknown): value is TraceSamplingRule {
     isIndexableObject(value.tags) &&
     Object.entries(value.tags).every(([key, pattern]) => isValidString(key) && isValidString(pattern))
   );
+}
+
+function validateTrackFeatureFlagsForEvents(value: unknown): FeatureFlagsForEvents[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    display.error("Configuration error: 'trackFeatureFlagsForEvents' must be an array of 'resource' or 'vital'");
+    return [];
+  }
+  return value.filter((eventType): eventType is FeatureFlagsForEvents => {
+    if (isOneOf(eventType, VALID_FEATURE_FLAG_EVENTS)) return true;
+    display.error(
+      "Configuration error: unsupported 'trackFeatureFlagsForEvents' entry ignored; use 'resource' or 'vital'"
+    );
+    return false;
+  });
 }
 
 /**
@@ -471,6 +500,7 @@ export function buildConfiguration(initConfig: InitConfiguration): Configuration
     proxy,
     sessionSampleRate,
     trackingConsent,
+    trackFeatureFlagsForEvents: validateTrackFeatureFlagsForEvents(initConfig.trackFeatureFlagsForEvents),
     logsSampleRate,
     traceSampleRate,
     traceSamplingRules,

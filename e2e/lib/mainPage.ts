@@ -34,6 +34,7 @@ interface ElectronAppWindow {
     mainNetFetch: (url: string) => Promise<number>;
     flushTransport: () => Promise<void>;
     invoke: (channel: string) => Promise<unknown>;
+    addFeatureFlagEvaluations: (evaluations: Record<string, unknown>) => Promise<void>;
     setGlobalContext: (context: Record<string, unknown>) => Promise<void>;
     setGlobalContextProperty: (key: string, value: unknown) => Promise<void>;
     removeGlobalContextProperty: (key: string) => Promise<void>;
@@ -242,6 +243,13 @@ export class MainPage {
     await this.page.evaluate(
       (c) => (globalThis as unknown as ElectronAppWindow).electronAPI.setGlobalContext(c),
       context
+    );
+  }
+
+  async addFeatureFlagEvaluations(evaluations: Record<string, unknown>) {
+    await this.page.evaluate(
+      (flags) => (globalThis as unknown as ElectronAppWindow).electronAPI.addFeatureFlagEvaluations(flags),
+      evaluations
     );
   }
 

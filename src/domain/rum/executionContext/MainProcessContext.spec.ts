@@ -99,6 +99,49 @@ describe('MainProcessContext', () => {
     expect(result.execution_context).toBeUndefined();
   });
 
+  it('ignores an empty batch and emits one updated view for a non-empty batch', () => {
+    const startTime = rawRumEvents[0].startTime!;
+    vi.advanceTimersByTime(10);
+    context.getApi().addFeatureFlagEvaluations({});
+    expect(rawRumEvents).toHaveLength(2);
+
+    context.getApi().addFeatureFlagEvaluations({ search: true, theme: 'dark' });
+    expect(rawRumEvents).toHaveLength(3);
+
+    const update = rawRumEvents[rawRumEvents.length - 1];
+    expect(update.data).toMatchObject({
+      type: 'view',
+      view: { id: 'session-1', is_active: true },
+      _dd: { document_version: 2 },
+    });
+    expect(update.startTime).toBe(startTime);
+    expect(hooks.triggerRum({ eventType: 'view', startTime, source: EventSource.MAIN })).toMatchObject({
+      feature_flags: { search: true, theme: 'dark' },
+    });
+  });
+
+  it('stops accepting flags at expiry, retains the final view flags, and resets on renewal', () => {
+    const startTime = rawRumEvents[0].startTime!;
+    context.getApi().addFeatureFlagEvaluations({ search: true });
+    vi.advanceTimersByTime(10);
+    eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_EXPIRED });
+    const finalView = rawRumEvents.filter((event) => event.data.type === 'view').slice(-1)[0];
+    expect(finalView.data).toMatchObject({ view: { is_active: false } });
+    expect(hooks.triggerRum({ eventType: 'view', startTime, source: EventSource.MAIN })).toMatchObject({
+      feature_flags: { search: true },
+    });
+    const count = rawRumEvents.length;
+    context.getApi().addFeatureFlagEvaluations({ search: false });
+    expect(rawRumEvents).toHaveLength(count);
+
+    vi.advanceTimersByTime(10);
+    currentSessionId = 'session-2';
+    eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_RENEW });
+    expect(
+      hooks.triggerRum({ eventType: 'error', startTime: timeStampNow(), source: EventSource.MAIN })
+    ).not.toHaveProperty('feature_flags');
+  });
+
   it('span hook tags spans within the pair with _dd.execution_context.id', () => {
     const executionContext = rawRumEvents.find((e) => e.data.type === 'execution_context')!;
     const contextData = (executionContext.data as RawRumExecutionContext).execution_context;
@@ -123,6 +166,7 @@ describe('MainProcessContext', () => {
     const originalId = (
       rawRumEvents.find((event) => event.data.type === 'execution_context')!.data as RawRumExecutionContext
     ).execution_context.id;
+    context.getApi().addFeatureFlagEvaluations({ search: 'tracked' });
 
     vi.advanceTimersByTime(1_000);
     eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_EXPIRED });
@@ -131,11 +175,18 @@ describe('MainProcessContext', () => {
     eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_RENEW });
     const unsampledStart = timeStampNow();
     rawRumEvents.length = 0;
+    context.getApi().addFeatureFlagEvaluations({ search: 'unsampled' });
     vi.advanceTimersByTime(PROCESS_UPDATE_INTERVAL);
     expect(rawRumEvents).toEqual([]);
     expect(hooks.triggerLogs({ startTime: unsampledStart, source: EventSource.MAIN })).toBeUndefined();
     expect(hooks.triggerSpan({ startTime: unsampledStart, source: EventSource.MAIN })).toBe(DISCARDED);
     expect(hooks.triggerTelemetry({ startTime: unsampledStart, source: EventSource.MAIN })).toBeUndefined();
+    expect(
+      hooks.triggerRum({ eventType: 'error', startTime: unsampledStart, source: EventSource.MAIN })
+    ).not.toHaveProperty('feature_flags');
+    expect(hooks.triggerRum({ eventType: 'error', startTime: originalStart, source: EventSource.MAIN })).toMatchObject({
+      feature_flags: { search: 'tracked' },
+    });
     expect(hooks.triggerLogs({ startTime: originalStart, source: EventSource.MAIN })).toMatchObject({
       execution_context: { id: originalId },
     });
@@ -279,6 +330,7 @@ describe('MainProcessContext', () => {
     } as unknown as SessionManager;
 
     context = await MainProcessContext.start(eventManager, createFormatHooks(), refusedSessionManager);
+    context.getApi().addFeatureFlagEvaluations({ refused_flag: true });
 
     expect(rawRumEvents).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);

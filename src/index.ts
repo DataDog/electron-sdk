@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { BeforeSend, MainAssembly, RendererPipeline, createFormatHooks, registerCommonContext } from './assembly';
-import { setDurationVitalApi, setGlobalContextApi, setLogsApi, setTrackingConsentApi } from './api';
+import { setDurationVitalApi, setFeatureFlagApi, setGlobalContextApi, setLogsApi, setTrackingConsentApi } from './api';
 import { LogsCollection } from './domain/logs';
 import type { AccountInfo, UserInfo } from './domain/customer-context';
 import { AccountContext, GlobalContext, UserContext } from './domain/customer-context';
@@ -90,10 +90,11 @@ export async function init(configuration: InitConfiguration): Promise<boolean> {
 
   new RendererPipeline(eventManager, hooks, config, sessionManager);
 
-  const rum = await RumCollection.start(eventManager, hooks, sessionManager);
+  const rum = await RumCollection.start(eventManager, hooks, sessionManager, config.trackFeatureFlagsForEvents);
   rumApi = rum.getApi();
   setDurationVitalApi(rumApi);
   setLogsApi(new LogsCollection(eventManager, config));
+  setFeatureFlagApi(rumApi);
 
   beforeQuitHandler?.stop();
   beforeQuitHandler = new BeforeQuitHandler(app, _flushTransport);
@@ -370,6 +371,7 @@ export function getInternalContext(): InternalContext | undefined {
 
 export {
   logger,
+  addFeatureFlagEvaluations,
   addDurationVital,
   startDurationVital,
   stopDurationVital,
@@ -384,6 +386,7 @@ export type { AccountInfo, UserInfo } from './domain/customer-context';
 export type {
   BeforeSendContext,
   ElectronEventSource,
+  FeatureFlagsForEvents,
   InitConfiguration,
   RumBeforeSend,
   TraceSamplingRule,
