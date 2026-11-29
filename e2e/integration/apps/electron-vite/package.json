@@ -2,7 +2,7 @@
   "name": "electron-vite",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "yarn@4.18.1",
+  "packageManager": "yarn@4.19.0",
   "main": "out/main/index.js",
   "integration": {
     "devMain": "out/main/index.js",
