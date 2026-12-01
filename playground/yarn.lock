@@ -55,12 +55,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@datadog/datadog-ci@npm:5.27.0":
-  version: 5.27.0
-  resolution: "@datadog/datadog-ci@npm:5.27.0"
+"@datadog/datadog-ci@npm:5.28.0":
+  version: 5.28.0
+  resolution: "@datadog/datadog-ci@npm:5.28.0"
   bin:
     datadog-ci: dist/bundle.js
-  checksum: 10c0/c5a88ab34583a58e96ca60d0280a63ccd1c46a31a60271529c817bc3eb6435bd5ad1d0b2afc61d3d86ada669bcfb44f065474513461a5f8d844f044f93dfcc45
+  checksum: 10c0/12a47f5b2685aa3c2b364e49474ec888ea926079b528ba94c8a1f4196e527e30c7cc7013aaee5fa4736cc2584b5ba15a41dbdb810b08fa56d6f77c314ada4753
   languageName: node
   linkType: hard
 
@@ -728,7 +728,7 @@ __metadata:
   dependencies:
     "@datadog/browser-logs": "npm:7.17.1"
     "@datadog/browser-rum": "npm:7.17.1"
-    "@datadog/datadog-ci": "npm:5.27.0"
+    "@datadog/datadog-ci": "npm:5.28.0"
     "@datadog/electron-sdk": "portal:.."
     "@playwright/test": "npm:1.65.1"
     "@types/node": "npm:25.9.9"
