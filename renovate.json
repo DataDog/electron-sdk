@@ -19,6 +19,17 @@
       "groupName": "all non-major dependencies (minor/patch)"
     },
     {
+      "description": "Runtime dependency shipped to customers: review its updates separately",
+      "matchPackageNames": ["dd-trace-electron"],
+      "groupName": "dd-trace-electron"
+    },
+    {
+      "description": "Browser SDK packages pin js-core exactly, so they must update together; review them separately. Integration apps keep them in their own bundle.",
+      "matchPackageNames": ["@datadog/js-core", "@datadog/browser-*"],
+      "matchFileNames": ["!e2e/integration/apps/**"],
+      "groupName": "@datadog/js-core and browser-sdk"
+    },
+    {
       "description": "Rust/Cargo semver deps — disabled until crash file test coverage is sufficient",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
