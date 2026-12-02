@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import * as DiagnosticsChannel from 'node:diagnostics_channel';
-import { IPC_HANDLE_CHANNEL, type IpcHandlerCall } from '../common';
+import { IPC_CALL_CHANNEL, IPC_HANDLE_CHANNEL, type IpcHandlerCall } from '../common';
 import { patchIpcHandlers } from './ipc';
 
 vi.mock('../domain/telemetry', () => ({
@@ -11,17 +11,34 @@ vi.mock('../domain/telemetry', () => ({
 
 type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
-const invokeEvent = {} as Electron.IpcMainInvokeEvent;
+const UUID_REGEX = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+type FrameEvent = Electron.IpcMainInvokeEvent & Electron.IpcMainEvent;
+
+const defaultSender = {};
+
+// The renderer frame that sends the messages, as Electron identifies it on each event.
+function frameEvent({ sender = defaultSender, frameId = 1, processId = 4 } = {}): FrameEvent {
+  return { sender, processId, frameId } as unknown as FrameEvent;
+}
+
+const invokeEvent = frameEvent();
 
 interface FakeIpc {
   handle: (channel: string, handler: unknown) => void;
+  on: (channel: string, listener: (...args: unknown[]) => void) => void;
   invoke: (channel: string, ...args: unknown[]) => unknown;
+  invokeFrom: (event: Electron.IpcMainInvokeEvent, channel: string, ...args: unknown[]) => unknown;
+  /** Delivers a message the renderer sent on `channel`, as Electron calls the `on` listeners. */
+  receive: (event: Electron.IpcMainEvent, channel: string, ...args: unknown[]) => void;
 }
 
 // Registers like Electron's `IpcMainImpl.handle`, errors included:
 // https://github.com/electron/electron/blob/v41.1.0/lib/browser/ipc-main-impl.ts
 function createFakeIpc(): FakeIpc {
   const handlers = new Map<string, Handler>();
+  const emitter = new EventEmitter();
+  const invokeFrom: FakeIpc['invokeFrom'] = (event, channel, ...args) => handlers.get(channel)!(event, ...args);
   return {
     handle: vi.fn((channel: string, handler: unknown) => {
       if (handlers.has(channel)) {
@@ -32,7 +49,10 @@ function createFakeIpc(): FakeIpc {
       }
       handlers.set(channel, handler as Handler);
     }),
-    invoke: (channel, ...args) => handlers.get(channel)!(invokeEvent, ...args),
+    on: (channel, listener) => emitter.on(channel, listener),
+    invoke: (channel, ...args) => invokeFrom(invokeEvent, channel, ...args),
+    invokeFrom,
+    receive: (event, channel, ...args) => emitter.emit(channel, event, ...args),
   };
 }
 
@@ -79,7 +99,15 @@ describe('patchIpcHandlers', () => {
     await vi.advanceTimersByTimeAsync(50);
 
     await expect(result).resolves.toBe('value');
-    expect(messages).toEqual([{ channel: 'settings:get', startTime: 1_000, duration: 50, isError: false }]);
+    expect(messages).toEqual([
+      {
+        channel: 'settings:get',
+        messageId: expect.stringMatching(UUID_REGEX) as unknown,
+        startTime: 1_000,
+        duration: 50,
+        isError: false,
+      },
+    ]);
   });
 
   it('times overlapping calls on the same channel separately', async () => {
@@ -248,5 +276,118 @@ describe('patchIpcHandlers', () => {
     },
   ])('keeps the error Electron raises for $description', ({ register, error }) => {
     expect(() => register(ipcMain)).toThrow(error);
+  });
+
+  describe('pairing with the renderer', () => {
+    const ANNOUNCED_ID = '6b0ad0b3-8a52-4c8e-9d1a-0f3c2a7e5b41';
+    const OTHER_ID = '0f9e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f';
+
+    function announce(event: Electron.IpcMainEvent, announcement: unknown) {
+      ipcMain.receive(event, IPC_CALL_CHANNEL, announcement);
+    }
+
+    beforeEach(() => {
+      ipcMain.handle('settings:get', () => 'value');
+      ipcMain.handle('settings:set', () => 'value');
+    });
+
+    it('publishes the message id its frame announced last for the call', () => {
+      announce(frameEvent(), { messageId: OTHER_ID, channel: 'settings:get' });
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages).toEqual([expect.objectContaining({ messageId: ANNOUNCED_ID })]);
+    });
+
+    it('gives each unannounced call a message id of its own', () => {
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages[0].messageId).not.toBe(messages[1].messageId);
+    });
+
+    it.each([
+      { description: 'its frame announced another channel', announcedChannel: 'settings:set', callEvent: frameEvent() },
+      {
+        description: 'another frame of the WebContents announced it',
+        announcedChannel: 'settings:get',
+        callEvent: frameEvent({ frameId: 2 }),
+      },
+      {
+        description: 'a frame of another renderer process announced it',
+        announcedChannel: 'settings:get',
+        callEvent: frameEvent({ processId: 5 }),
+      },
+      {
+        description: 'the same frame key of another WebContents announced it',
+        announcedChannel: 'settings:get',
+        callEvent: frameEvent({ sender: {} }),
+      },
+    ])('gives the call a message id of its own when $description', ({ announcedChannel, callEvent }) => {
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: announcedChannel });
+
+      ipcMain.invokeFrom(callEvent, 'settings:get');
+
+      expect(messages[0].messageId).toMatch(UUID_REGEX);
+      expect(messages[0].messageId).not.toBe(ANNOUNCED_ID);
+    });
+
+    it.each([
+      { description: 'that is not an object', announcement: null },
+      { description: 'whose message id is not a string', announcement: { messageId: 42, channel: 'settings:get' } },
+      { description: 'whose channel is not a string', announcement: { messageId: OTHER_ID, channel: 42 } },
+    ])('ignores an announcement $description', ({ announcement }) => {
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+      announce(frameEvent(), announcement);
+
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages[0].messageId).toBe(ANNOUNCED_ID);
+    });
+
+    it.each([
+      { description: 'the announced channel', firstChannel: 'settings:get' },
+      { description: 'another channel', firstChannel: 'settings:set' },
+    ])('takes an announcement with the next call of its frame, on $description', ({ firstChannel }) => {
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+
+      ipcMain.invokeFrom(frameEvent(), firstChannel);
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages[1].messageId).not.toBe(ANNOUNCED_ID);
+    });
+
+    it('takes the announcement of a call that is not reported, while nothing subscribes', () => {
+      DiagnosticsChannel.channel(IPC_HANDLE_CHANNEL).unsubscribe(onMessage);
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+      DiagnosticsChannel.channel(IPC_HANDLE_CHANNEL).subscribe(onMessage);
+
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages[0].messageId).not.toBe(ANNOUNCED_ID);
+    });
+
+    it('pairs overlapping calls on a channel with their own announcements', async () => {
+      const webContents = createWebContents();
+      webContents.ipc.handle(
+        'settings:get',
+        (_event: Electron.IpcMainInvokeEvent, delay: number) => new Promise((resolve) => setTimeout(resolve, delay))
+      );
+      const event = frameEvent({ sender: webContents });
+
+      announce(event, { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+      const slowCall = webContents.ipc.invokeFrom(event, 'settings:get', 50);
+      announce(event, { messageId: OTHER_ID, channel: 'settings:get' });
+      const fastCall = webContents.ipc.invokeFrom(event, 'settings:get', 10);
+      await vi.advanceTimersByTimeAsync(50);
+      await Promise.all([slowCall, fastCall]);
+
+      expect(messages.map(({ messageId, duration }) => ({ messageId, duration }))).toEqual([
+        { messageId: OTHER_ID, duration: 10 },
+        { messageId: ANNOUNCED_ID, duration: 50 },
+      ]);
+    });
   });
 });

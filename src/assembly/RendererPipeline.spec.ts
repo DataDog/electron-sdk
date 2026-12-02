@@ -26,11 +26,11 @@ import { createMockSender, createTestConfiguration, type MockSender } from '../m
 import { registerCommonContext } from './commonContext';
 import type { RendererRumEvent } from '../domain/rum';
 
-const { mockIpcMainOn, mockAddError, mockSetBridgeConfig } = vi.hoisted(() => {
+const { mockIpcMainOn, mockAddError, mockSetBridgeOptions } = vi.hoisted(() => {
   const mockIpcMainOn = vi.fn();
   const mockAddError = vi.fn();
-  const mockSetBridgeConfig = vi.fn();
-  return { mockIpcMainOn, mockAddError, mockSetBridgeConfig };
+  const mockSetBridgeOptions = vi.fn();
+  return { mockIpcMainOn, mockAddError, mockSetBridgeOptions };
 });
 
 vi.mock('electron', () => ({
@@ -44,7 +44,7 @@ vi.mock('../domain/telemetry', () => ({
 
 vi.mock('../common', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../common')>();
-  return { ...actual, setBridgeConfig: mockSetBridgeConfig };
+  return { ...actual, setBridgeOptions: mockSetBridgeOptions };
 });
 
 const DEFAULT_CONFIG = createTestConfiguration({ profilingSampleRate: 0 });
@@ -212,16 +212,16 @@ describe('RendererPipeline', () => {
     expect(channels).not.toContain(CONFIG_CHANNEL);
   });
 
-  it('publishes bridgeOptions derived from config via setBridgeConfig', () => {
+  it('publishes bridgeOptions derived from config via setBridgeOptions', () => {
     const config = createTestConfiguration({
       defaultPrivacyLevel: 'allow',
       allowedRendererHosts: ['example.com'],
       profilingSampleRate: 0,
       sessionReplaySampleRate: 0,
     });
-    mockSetBridgeConfig.mockClear();
+    mockSetBridgeOptions.mockClear();
     new RendererPipeline(eventManager, hooks, config, SESSION_MANAGER);
-    expect(mockSetBridgeConfig).toHaveBeenCalledWith({
+    expect(mockSetBridgeOptions).toHaveBeenCalledWith({
       defaultPrivacyLevel: 'allow',
       allowedRendererHosts: ['example.com'],
       capabilities: [],
@@ -231,23 +231,23 @@ describe('RendererPipeline', () => {
   describe('capabilities', () => {
     it('advertises the profiles capability when profilingSampleRate > 0', () => {
       const config = createTestConfiguration({ profilingSampleRate: 100, sessionReplaySampleRate: 0 });
-      mockSetBridgeConfig.mockClear();
+      mockSetBridgeOptions.mockClear();
       new RendererPipeline(new EventManager(), createFormatHooks(), config, SESSION_MANAGER);
-      expect((mockSetBridgeConfig.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual(['profiles']);
+      expect((mockSetBridgeOptions.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual(['profiles']);
     });
 
     it('advertises replay and profiling capabilities when both are enabled', () => {
       const config = createTestConfiguration({ profilingSampleRate: 100, sessionReplaySampleRate: 100 });
-      mockSetBridgeConfig.mockClear();
+      mockSetBridgeOptions.mockClear();
       new RendererPipeline(new EventManager(), createFormatHooks(), config, SESSION_MANAGER);
-      expect((mockSetBridgeConfig.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual(['profiles', 'records']);
+      expect((mockSetBridgeOptions.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual(['profiles', 'records']);
     });
 
     it('advertises no capabilities when profiling and replay are disabled', () => {
       const config = createTestConfiguration({ profilingSampleRate: 0, sessionReplaySampleRate: 0 });
-      mockSetBridgeConfig.mockClear();
+      mockSetBridgeOptions.mockClear();
       new RendererPipeline(new EventManager(), createFormatHooks(), config, SESSION_MANAGER);
-      expect((mockSetBridgeConfig.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual([]);
+      expect((mockSetBridgeOptions.mock.calls[0]?.[0] as BridgeOptions).capabilities).toEqual([]);
     });
   });
 

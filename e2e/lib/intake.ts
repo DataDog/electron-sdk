@@ -590,12 +590,13 @@ export class Intake {
     );
   }
 
-  async assertNoNewEvents(type: EventType, duration = 500): Promise<void> {
+  async assertNoNewEvents<T extends EventType>(type: T, options?: ReadOptions<T>): Promise<void> {
+    const duration = options?.timeout ?? 500;
     const startTime = Date.now();
     const pollInterval = 100;
 
     while (Date.now() - startTime < duration) {
-      const matchingEvents = this.matching(type);
+      const matchingEvents = this.matching(type, options);
       if (matchingEvents.length > 0) {
         throw new Error(`Expected no "${type}" events but received ${matchingEvents.length} within ${duration}ms.`);
       }

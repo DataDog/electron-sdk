@@ -157,7 +157,7 @@ async function fetchWithNet(url: string): Promise<unknown> {
 ipcMain.handle('main:fetch-api-net', () => fetchWithNet('https://httpbin.org/json'));
 ipcMain.handle('main:fetch-api-net-drop', () => fetchWithNet('https://httpbin.org/json?trace=drop'));
 
-// --- IPC resources demo handler (rejects, so its resource has is_error: true) ---
+// --- IPC resources demo handler (rejects, so both its resources have is_error: true) ---
 
 ipcMain.handle('main:failing-handler', () => Promise.reject(new Error('Failing IPC handler')));
 
