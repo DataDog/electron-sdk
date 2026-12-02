@@ -50,18 +50,23 @@ describe('instrumentElectron', () => {
     expect(patchBrowserWindow).toHaveBeenCalledWith(expect.anything(), '/fake/preload.js');
     expect(patchNet).toHaveBeenCalledTimes(1);
     expect(registerBridgeConfigResponder).toHaveBeenCalledTimes(1);
-    expect(registerBridgeConfigResponder).toHaveBeenCalledWith(expect.anything());
+    expect(registerBridgeConfigResponder).toHaveBeenCalledWith(electron.ipcMain, true);
     expect(patchIpcHandlers).toHaveBeenCalledTimes(1);
     expect(patchIpcHandlers).toHaveBeenCalledWith(electron.app, electron.ipcMain);
   });
 
-  it.each([undefined, 'false'])(`does not patch IPC handlers when ${IPC_RESOURCES_ENV_VAR} is %s`, (value) => {
-    vi.stubEnv(IPC_RESOURCES_ENV_VAR, value);
+  it.each([undefined, 'false'])(
+    `does not patch IPC handlers, and tells renderers so, when ${IPC_RESOURCES_ENV_VAR} is %s`,
+    (value) => {
+      vi.stubEnv(IPC_RESOURCES_ENV_VAR, value);
+      const electron = fakeElectron();
 
-    instrumentElectron(fakeElectron());
+      instrumentElectron(electron);
 
-    expect(patchIpcHandlers).not.toHaveBeenCalled();
-  });
+      expect(patchIpcHandlers).not.toHaveBeenCalled();
+      expect(registerBridgeConfigResponder).toHaveBeenCalledWith(electron.ipcMain, false);
+    }
+  );
 
   it('is idempotent: a second call on the same electron module does not re-patch', () => {
     const electron = fakeElectron();

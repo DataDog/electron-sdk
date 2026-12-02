@@ -1,5 +1,5 @@
 import { monitor } from '../domain/telemetry';
-import { isAllowedRendererOrigin } from '../common';
+import { isAllowedRendererOrigin, toFrameKey } from '../common';
 import type { IpcMainEvent } from 'electron';
 
 /**
@@ -35,7 +35,7 @@ export class RendererIpcGate {
    * As a side effect, registers the frame in the allow-list on the first allowed senderFrame-present message.
    */
   isAllowed(ipcEvent: IpcMainEvent): boolean {
-    const frameKey = `${ipcEvent.processId}:${ipcEvent.frameId}`;
+    const frameKey = toFrameKey(ipcEvent.processId, ipcEvent.frameId);
 
     if (ipcEvent.senderFrame != null) {
       if (!isAllowedRendererOrigin(ipcEvent.senderFrame.origin, ipcEvent.senderFrame.url, this.allowedRendererHosts)) {
@@ -107,7 +107,7 @@ export class RendererIpcGate {
         frameProcessId: number,
         frameRoutingId: number
       ) => {
-        const navigatedKey = `${frameProcessId}:${frameRoutingId}`;
+        const navigatedKey = toFrameKey(frameProcessId, frameRoutingId);
         // Guard: only evict if this sender owns the key. Two WebContents can share a renderer
         // process (Electron's process pool), so a navigation on W1 must not evict W2's key.
         const entry = this.webContentsRegistry.get(sender);

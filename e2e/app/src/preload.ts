@@ -1,11 +1,27 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+// Without context isolation, the preload shares the page's world, where `contextBridge.exposeInMainWorld` throws.
+function exposeInMainWorld(key: string, api: Record<string, unknown>): void {
+  if (process.contextIsolated) {
+    contextBridge.exposeInMainWorld(key, api);
+  } else {
+    (globalThis as unknown as Record<string, unknown>)[key] = api;
+  }
+}
+
 const rumBrowserSdkConfig = process.env.DD_RUM_BROWSER_SDK
   ? (JSON.parse(process.env.DD_RUM_BROWSER_SDK) as Record<string, unknown>)
   : null;
-contextBridge.exposeInMainWorld('e2eConfig', { rumBrowserSdk: rumBrowserSdkConfig });
+exposeInMainWorld('e2eConfig', {
+  rumBrowserSdk: rumBrowserSdkConfig,
+  electronPluginEnabled: process.env.DD_E2E_ELECTRON_PLUGIN === '1',
+});
 
-contextBridge.exposeInMainWorld('electronAPI', {
+// Read once at load, as apps that keep a reference to `ipcRenderer.invoke` do: with IPC resources on, it is already the
+// SDK preload's wrapper, since that preload runs first.
+const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+
+exposeInMainWorld('electronAPI', {
   generateTelemetryErrors: (count: number) => ipcRenderer.invoke('generateTelemetryErrors', count),
   stopSession: () => ipcRenderer.invoke('stopSession'),
   setTrackingConsent: (consent: string) => ipcRenderer.invoke('setTrackingConsent', consent),
@@ -31,7 +47,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   mainNetRequest: (url: string) => ipcRenderer.invoke('mainNetRequest', url),
   mainNetFetch: (url: string) => ipcRenderer.invoke('mainNetFetch', url),
   flushTransport: () => ipcRenderer.invoke('flushTransport'),
-  invoke: (channel: string) => ipcRenderer.invoke(channel),
+  invoke,
   setGlobalContext: (context: Record<string, unknown>) => ipcRenderer.invoke('setGlobalContext', context),
   setGlobalContextProperty: (key: string, value: unknown) => ipcRenderer.invoke('setGlobalContextProperty', key, value),
   removeGlobalContextProperty: (key: string) => ipcRenderer.invoke('removeGlobalContextProperty', key),
