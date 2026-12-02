@@ -3,6 +3,7 @@ import { clocksNow, elapsed, relativeNow } from '@datadog/js-core/time';
 import { generateUUID, isIndexableObject } from '@datadog/js-core/util';
 import * as DiagnosticsChannel from 'node:diagnostics_channel';
 import {
+  CONFIG_CHANNEL,
   IPC_CALL_CHANNEL,
   IPC_HANDLE_CHANNEL,
   toFrameKey,
@@ -75,6 +76,14 @@ class IpcCallAnnouncements {
         if (isIpcCallAnnouncement(announcement)) {
           this.framesOf(event.sender).set(toFrameKey(event.processId, event.frameId), announcement);
         }
+      })
+    );
+    // A page load starts with its preload's config request, and a frame can keep its id across page loads (Electron 33
+    // does, 41 doesn't): what the frame's previous page announced is dropped then.
+    ipcMain.on(
+      CONFIG_CHANNEL,
+      monitor((event: Electron.IpcMainEvent) => {
+        this.byWebContents.get(event.sender)?.delete(toFrameKey(event.processId, event.frameId));
       })
     );
   }

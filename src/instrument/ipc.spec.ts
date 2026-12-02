@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import * as DiagnosticsChannel from 'node:diagnostics_channel';
-import { IPC_CALL_CHANNEL, IPC_HANDLE_CHANNEL, type IpcHandlerCall } from '../common';
+import { CONFIG_CHANNEL, IPC_CALL_CHANNEL, IPC_HANDLE_CHANNEL, type IpcHandlerCall } from '../common';
 import { patchIpcHandlers } from './ipc';
 
 vi.mock('../domain/telemetry', () => ({
@@ -356,6 +356,15 @@ describe('patchIpcHandlers', () => {
       ipcMain.invokeFrom(frameEvent(), 'settings:get');
 
       expect(messages[1].messageId).not.toBe(ANNOUNCED_ID);
+    });
+
+    it('drops what its frame announced when the frame loads a new page', () => {
+      announce(frameEvent(), { messageId: ANNOUNCED_ID, channel: 'settings:get' });
+
+      ipcMain.receive(frameEvent(), CONFIG_CHANNEL);
+      ipcMain.invokeFrom(frameEvent(), 'settings:get');
+
+      expect(messages[0].messageId).not.toBe(ANNOUNCED_ID);
     });
 
     it('takes the announcement of a call that is not reported, while nothing subscribes', () => {
