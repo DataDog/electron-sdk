@@ -6,22 +6,27 @@ export interface BridgeOptions {
   capabilities: string[];
 }
 
+/** What the preload receives: the options init() published, and whether the IPC handlers are wrapped. */
+export interface BridgeConfig extends BridgeOptions {
+  ipcResourcesEnabled: boolean;
+}
+
 // The instrument entry (instrument.cjs/.mjs) and init() (main index bundle) are separate module
 // instances, so a module-level variable would not be shared between the responder and the writer.
 // Key the holder on a process global so both observe the same value regardless of which bundle set it.
 const BRIDGE_CONFIG = Symbol.for('@datadog/electron-sdk:bridgeConfig');
 
-interface BridgeConfigHolder {
+interface BridgeOptionsHolder {
   value: BridgeOptions | null;
 }
 
-function getHolder(): BridgeConfigHolder {
-  const store = globalThis as unknown as Record<symbol, BridgeConfigHolder | undefined>;
+function getHolder(): BridgeOptionsHolder {
+  const store = globalThis as unknown as Record<symbol, BridgeOptionsHolder | undefined>;
   return (store[BRIDGE_CONFIG] ??= { value: null });
 }
 
-/** Current bridge config, or `null` until init() publishes one. */
-export function getBridgeConfig(): BridgeOptions | null {
+/** Current bridge options, or `null` until init() publishes them. */
+export function getBridgeOptions(): BridgeOptions | null {
   const { value } = getHolder();
   if (!value) {
     return null;
@@ -31,7 +36,7 @@ export function getBridgeConfig(): BridgeOptions | null {
   return { ...value, allowedRendererHosts: [...value.allowedRendererHosts], capabilities: [...value.capabilities] };
 }
 
-/** Replaces the bridge config the responder returns. */
-export function setBridgeConfig(config: BridgeOptions): void {
-  getHolder().value = config;
+/** Replaces the options the responder sends to the preload. */
+export function setBridgeOptions(options: BridgeOptions): void {
+  getHolder().value = options;
 }

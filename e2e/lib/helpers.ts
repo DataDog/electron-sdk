@@ -53,6 +53,8 @@ export interface TestFixtures {
   beforeSendRumEnabled: boolean;
   fileProfiling: boolean;
   ipcResourcesEnabled: boolean;
+  /** Adds `electronPlugin()` to the Browser SDK that `rumBrowserSdk` runs in the main window. */
+  electronPluginEnabled: boolean;
 }
 
 /**
@@ -95,7 +97,15 @@ export const test = intakeTest.extend<TestFixtures>({
   ],
 
   electronApp: async (
-    { intake, rumBrowserSdk, sdkConfigOverrides, beforeSendRumEnabled, fileProfiling, ipcResourcesEnabled },
+    {
+      intake,
+      rumBrowserSdk,
+      sdkConfigOverrides,
+      beforeSendRumEnabled,
+      fileProfiling,
+      ipcResourcesEnabled,
+      electronPluginEnabled,
+    },
     use
   ) => {
     const userDataDir = await createUserDataDir();
@@ -103,6 +113,7 @@ export const test = intakeTest.extend<TestFixtures>({
       ...(beforeSendRumEnabled && { DD_E2E_BEFORE_SEND_RUM: '1' }),
       ...(fileProfiling && { DD_E2E_FILE_PROFILING: '1' }),
       ...(ipcResourcesEnabled && IPC_RESOURCES_ENV),
+      ...(electronPluginEnabled && { DD_E2E_ELECTRON_PLUGIN: '1' }),
     });
     await use(electronApp);
     await electronApp.close();
@@ -130,6 +141,8 @@ export const test = intakeTest.extend<TestFixtures>({
   fileProfiling: [false, { option: true }],
 
   ipcResourcesEnabled: [false, { option: true }],
+
+  electronPluginEnabled: [false, { option: true }],
 });
 
 async function launchApp(

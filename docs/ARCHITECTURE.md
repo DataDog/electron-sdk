@@ -382,14 +382,14 @@ Instrumentation is split between the SDK and dd-trace-electron:
 
 - `patchBrowserWindow` (`src/instrument/browserWindow.ts`): injects the SDK's preload script into renderer processes.
 - `patchNet` (`src/instrument/net.ts`): wraps `net.fetch` and `net.request` to create HTTP spans.
-- `patchIpcHandlers` (`src/instrument/ipc.ts`): wraps IPC `handle` registrations to time them (see [IPC handlers](#ipc-handlers)).
+- `patchIpcHandlers` (`src/instrument/ipc.ts`): wraps IPC `handle` registrations to time them, and gives each call the message id its frame announced, if any (see [IPC calls](#ipc-calls)).
 
 **dd-trace-electron** provides the span runtime and export pipeline:
 
 - Span creation API (`ddTrace.startSpan()`, `ddTrace.inject()`): used by the SDK's patches to create and propagate spans.
 - The `electron` exporter: collects finished spans and publishes them to a Node.js diagnostics channel (`datadog:apm:electron:export`).
 
-dd-trace-electron's own `electron` instrumentation plugin is explicitly disabled by setting `DD_TRACE_DISABLED_INSTRUMENTATIONS=electron` in `instrument-prelude.ts`, preventing it from double-wrapping `net` and `ipcMain.handle` alongside the SDK's patches, and from emitting IPC spans: when IPC resources are enabled, the SDK reports handler calls as RUM resources rather than spans (see [IPC handlers](#ipc-handlers)). This will be removed once the `electron` plugin is dropped from dd-trace-electron.
+dd-trace-electron's own `electron` instrumentation plugin is explicitly disabled by setting `DD_TRACE_DISABLED_INSTRUMENTATIONS=electron` in `instrument-prelude.ts`, preventing it from double-wrapping `net` and `ipcMain.handle` alongside the SDK's patches, and from emitting IPC spans: when IPC resources are enabled, the SDK reports handler calls as RUM resources rather than spans (see [IPC calls](#ipc-calls)). This will be removed once the `electron` plugin is dropped from dd-trace-electron.
 
 ### Instrumentation entry point (`@datadog/electron-sdk/instrument`)
 
@@ -439,16 +439,18 @@ traces in a sampled session, Electron `net` requests omit trace headers, while g
 the rejected sampling decision so downstream spans inherit it. Rejected traces are not sent to the spans intake. Their
 HTTP spans still produce RUM resources without trace or span identifiers.
 
-### IPC handlers
+### IPC calls
 
 - **Opt-in:** every call to an app handler runs through the wrapper, so while IPC resources are experimental it is installed only when `DD_ELECTRON_EXPERIMENTAL_IPC_RESOURCES_ENABLED` is `true` as the instrument entry loads (see [IPC Resources](IPC_RESOURCES.md)). The switch is read then, not by `init()`, because apps often register their handlers before `init()`.
 - **Per instance:** `handle` is an own property of each `IpcMain`, so `ipcMain` is patched on load, `webContents.ipc` and `mainFrame.ipc` at `web-contents-created`, and each frame's `ipc` at `frame-created`.
 - **Across bundles:** the instrument entry and `init()` are separate bundles that share no module state, so each finished call is published on a diagnostics channel (`datadog:electron-sdk:ipc-handle`), as dd-trace-electron does for spans. Before `init()`, nothing subscribes, so the wrapper calls the handler untouched. `RumCollection` always starts an `IpcCollection`, since only wrapped handlers publish. It subscribes to the channel and emits a resource dated at the handler start, which goes through the same gates as the other main-process events: consent, session and `beforeSendRum`.
 - **Scope:** `handle`, and `handleOnce`, which registers through it. `ipcMain.on` listeners, which receive `send` and `sendSync` messages, are planned in RUM-18778. `ServiceWorkerMain.ipc` handlers, which only receive invokes from their service worker, are not patched.
+- **Renderer side:** the SDK's preload runs before the app's, and both get the same `ipcRenderer`, so the app's calls go through the `invoke` the SDK's preload wrapped. It reports each call to the listener the page sets through `DatadogElectronBridge`, a sibling of `DatadogEventBridge` that leaves the Browser SDK contract unchanged. `electronPlugin()` (`@datadog/electron-sdk/renderer`) sets that listener once the page's Browser SDK starts, and reports each call with `startResource` and `stopResource`, keyed by the call's message id. The Browser SDK assembles a manual resource while `stopResource` runs, so an assemble hook sets `resource.type` and `resource.message` on that resource only, and nothing goes through the customer's `context`. `DatadogElectronBridge` reports the app's IPC channels, so it is exposed only when the main process pairs the calls, and only to the hosts `allowedRendererHosts` allows: a window can load any page. A page's bundle and the app's preload can come from different SDK versions, so `DatadogElectronBridge` and the events it reports only change additively.
+- **Pairing with the renderer:** the renderer's resource and the handler call's resource share a `resource.message.id`, so that a call can be followed from one process to the other. The id travels in a message of its own, never in the app's arguments, which the SDK doesn't change: before each `invoke` the plugin reports, the preload sends it on `datadog:ipc-call` from the same frame. Electron delivers both on the frame's pipe, in order, and runs the handler as it dispatches the invoke, so the wrapper takes its frame's last announced id at the handler start, and uses it when the channel matches.
 
 ### Preload injection
 
-The SDK injects a preload script (`@datadog/electron-sdk/preload`) into every renderer process. The preload exposes `DatadogEventBridge` via `contextBridge`, enabling the Browser SDK to route RUM events through IPC to the Electron SDK instead of sending them directly to Datadog.
+The SDK injects a preload script (`@datadog/electron-sdk/preload`) into every renderer process. The preload exposes `DatadogEventBridge` via `contextBridge`, enabling the Browser SDK to route RUM events through IPC to the Electron SDK instead of sending them directly to Datadog. With IPC resources, it also wraps `ipcRenderer.invoke` and exposes `DatadogElectronBridge` (see [IPC calls](#ipc-calls)).
 
 `patchBrowserWindow` registers the preload via two complementary mechanisms:
 
@@ -457,11 +459,11 @@ The SDK injects a preload script (`@datadog/electron-sdk/preload`) into every re
 
 ### Bridge-config lifecycle
 
-The preload fetches bridge configuration from the main process synchronously at load time via a `datadog:bridge-config` IPC request. This config drives renderer behavior: `defaultPrivacyLevel`, `allowedRendererHosts`, and the advertised `capabilities` (the bridge features the Browser SDK may use, e.g. profiling or session replay).
+The preload fetches bridge configuration from the main process synchronously at load time via a `datadog:bridge-config` IPC request. This config drives renderer behavior: `defaultPrivacyLevel`, `allowedRendererHosts`, the advertised `capabilities` (the bridge features the Browser SDK may use, e.g. profiling or session replay), and `ipcResourcesEnabled`, which the responder adds from the instrument-time switch, so that it always matches whether the handlers were wrapped.
 
-The responder is registered at **instrument time** (when `@datadog/electron-sdk/instrument` loads), backed by a process-global holder keyed with `Symbol.for('@datadog/electron-sdk:bridgeConfig')`. The holder stays empty until `RendererPipeline` publishes the configuration, once it listens to the bridge, so a page loaded earlier gets none (see `src/preload/bridge.ts`).
+The responder is registered at **instrument time** (when `@datadog/electron-sdk/instrument` loads), backed by a process-global holder keyed with `Symbol.for('@datadog/electron-sdk:bridgeConfig')`. The holder stays empty until `RendererPipeline` publishes the bridge options, once it listens to the bridge, so a page loaded earlier gets none (see `src/preload/bridge.ts`).
 
-The process-global (`Symbol.for`) is required because `instrument` and the `init()` bundle are separate module instances: a module-level variable would not be shared between them, so the responder would never see the configuration.
+The process-global (`Symbol.for`) is required because `instrument` and the `init()` bundle are separate module instances: a module-level variable would not be shared between them, so the responder would never see the options.
 
 Advertised capabilities tell the Browser SDK which bridge features it may use, but the Electron SDK configuration stays authoritative for what is actually sent to Datadog: the main process gates delivery regardless of what a renderer advertised. Narrowing the advertised capabilities from config (for example when a feature is disabled) is therefore an opportunistic optimization to avoid unnecessary renderer-side work, not a data-control mechanism.
 

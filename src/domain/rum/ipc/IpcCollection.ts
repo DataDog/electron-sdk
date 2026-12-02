@@ -7,8 +7,8 @@ import { monitor } from '../../telemetry';
 import type { RawRumMessageResource } from '../types';
 
 /**
- * Reports the IPC handler calls published by the instrumentation as RUM resources of type `message`, one per call.
- * Only the handling side is reported, so each resource gets a message id of its own.
+ * Reports the IPC handler calls published by the instrumentation as RUM resources of type `message`, one per call,
+ * with the call's message id, which the renderer's resource shares when its page uses `electronPlugin()`.
  */
 export class IpcCollection {
   private readonly diagnosticsChannel = DiagnosticsChannel.channel(IPC_HANDLE_CHANNEL);
@@ -22,7 +22,7 @@ export class IpcCollection {
     this.diagnosticsChannel.unsubscribe(this.onHandlerCall);
   }
 
-  private emit({ channel, startTime, duration, isError }: IpcHandlerCall): void {
+  private emit({ channel, messageId, startTime, duration, isError }: IpcHandlerCall): void {
     const data: RawRumMessageResource = {
       type: 'resource',
       date: startTime,
@@ -31,7 +31,7 @@ export class IpcCollection {
         duration: toServerDuration(duration),
         type: 'message',
         url: channel,
-        message: { id: generateUUID(), role: 'destination', api: 'handle', is_error: isError },
+        message: { id: messageId, role: 'destination', api: 'handle', is_error: isError },
       },
     };
 

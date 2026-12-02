@@ -1,19 +1,18 @@
 /**
- * Whether a renderer frame's origin is allowed by `allowedRendererHosts`, from the frame's origin, or its URL when the
- * origin is opaque.
+ * Whether `allowedRendererHosts` allows a renderer frame, judged by its origin, or by its URL when the origin is
+ * opaque.
  */
 export function isAllowedRendererOrigin(
   origin: string | undefined,
   url: string | undefined,
   allowedRendererHosts: string[]
 ): boolean {
-  // Require at least one piece of frame context so we can identify the sender; reject when both are
-  // absent (e.g. a senderFrame with no properties, which should never happen in real Electron).
+  // A frame without context is rejected. Both are absent only for a senderFrame without properties, which real
+  // Electron never sends.
   if (origin === undefined && url === undefined) return false;
-  // Wildcard: allow every renderer that has a live senderFrame, regardless of origin/scheme.
+  // Wildcard: allow every frame, whatever its scheme.
   if (allowedRendererHosts.includes('*')) return true;
-  // Electron reports 'null' (the string) for non-standard custom protocols. Fall back to the frame
-  // URL in that case, which is set by the main process and safe to use for host matching.
+  // The origin of a non-standard custom protocol is the string 'null': its URL still carries the host.
   const resolved = resolveOrigin(origin, url);
   if (!resolved) return false;
   // file:// origin has no hostname; normalize to '' to match the stored value
@@ -40,9 +39,9 @@ function resolveOrigin(origin: string | undefined, url: string | undefined): str
 }
 
 /**
- * Mirrors the Browser SDK's matchesHostEntry logic so both layers enforce the same rules.
- * Supports exact match, subdomain suffix (e.g. 'example.com' matches 'sub.example.com'),
- * and single-wildcard glob patterns (e.g. 'preview-*.example.com').
+ * Like the Browser SDK's matchesHostEntry, except that an entry without a dot matches only itself, so that an entry
+ * like 'com' doesn't allow every .com host. Supports exact match, subdomain suffix (e.g. 'example.com' matches
+ * 'sub.example.com'), and single-wildcard glob patterns (e.g. 'preview-*.example.com').
  */
 function matchesRendererHostEntry(host: string, entry: string): boolean {
   if (!entry.includes('*')) return host === entry || (entry.includes('.') && host.endsWith(`.${entry}`));
