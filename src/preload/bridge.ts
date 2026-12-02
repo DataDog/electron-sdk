@@ -100,13 +100,7 @@ function instrumentInvoke(): ElectronBridge {
       return invoke(channel, ...args);
     }
 
-    return whenSettled(invoke(channel, ...args), (isError) => {
-      try {
-        notify({ phase: 'end', messageId, channel, isError });
-      } catch {
-        // A listener failure never changes the app's result.
-      }
-    });
+    return whenSettled(invoke(channel, ...args), (isError) => notify({ phase: 'end', messageId, channel, isError }));
   };
 
   return {

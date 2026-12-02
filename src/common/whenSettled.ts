@@ -1,15 +1,22 @@
 /**
- * Calls `onSettled` with whether `value` rejected, and settles as it does. A thenable is adopted, so its `then` is
- * called once. `onSettled` must not throw: its error would replace the outcome.
+ * Calls `onSettled` with whether `value` rejected, and settles as it does, even when `onSettled` throws. A thenable is
+ * adopted, so its `then` is called once.
  */
 export function whenSettled<T>(value: PromiseLike<T>, onSettled: (isError: boolean) => void): Promise<T> {
+  const notify = (isError: boolean) => {
+    try {
+      onSettled(isError);
+    } catch {
+      // The outcome belongs to the code that awaits `value`.
+    }
+  };
   return Promise.resolve(value).then(
     (result) => {
-      onSettled(false);
+      notify(false);
       return result;
     },
     (error: unknown) => {
-      onSettled(true);
+      notify(true);
       throw error;
     }
   );
