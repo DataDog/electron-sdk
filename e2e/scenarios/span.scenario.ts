@@ -57,8 +57,8 @@ test.describe('trace sampling rules', () => {
     const resource = received.body;
     expect(resource._dd.trace_id).toBeUndefined();
     expect(resource._dd.span_id).toBeUndefined();
-    expect(testServer.headersFor(200)['x-datadog-trace-id']).toBeUndefined();
-    expect(testServer.headersFor(200).traceparent).toBeUndefined();
+    expect(testServer.headersFor(200)['x-datadog-sampling-priority']).toBe('-1');
+    expect(testServer.headersFor(200).traceparent).toMatch(/-00$/);
     expect(intake.getSpans((span) => span.name === 'http.request' && span.meta['http.url'] === url)).toHaveLength(0);
   });
 
@@ -74,7 +74,7 @@ test.describe('trace sampling rules', () => {
     const resource = received.body;
     expect(resource._dd.trace_id).toBeDefined();
     expect(resource._dd.span_id).toBeDefined();
-    expect(testServer.headersFor(201)['x-datadog-trace-id']).toBeDefined();
+    expect(testServer.headersFor(201)['x-datadog-sampling-priority']).toBe('2');
     await intake.waitForSpan((span) => span.name === 'http.request' && span.meta['http.url'] === url);
   });
 });
@@ -98,7 +98,7 @@ test.describe('trace sample rate fallback', () => {
     });
     expect(received.body._dd.trace_id).toBeDefined();
     expect(received.body._dd.span_id).toBeDefined();
-    expect(testServer.headersFor(202)['x-datadog-trace-id']).toBeDefined();
+    expect(testServer.headersFor(202)['x-datadog-sampling-priority']).toBe('2');
     await intake.waitForSpan((span) => span.name === 'http.request' && span.meta['http.url'] === url);
   });
 
@@ -113,8 +113,8 @@ test.describe('trace sample rate fallback', () => {
     });
     expect(received.body._dd.trace_id).toBeUndefined();
     expect(received.body._dd.span_id).toBeUndefined();
-    expect(testServer.headersFor(203)['x-datadog-trace-id']).toBeUndefined();
-    expect(testServer.headersFor(203).traceparent).toBeUndefined();
+    expect(testServer.headersFor(203)['x-datadog-sampling-priority']).toBe('-1');
+    expect(testServer.headersFor(203).traceparent).toMatch(/-00$/);
     expect(intake.getSpans((span) => span.name === 'http.request' && span.meta['http.url'] === url)).toHaveLength(0);
   });
 });

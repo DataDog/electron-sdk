@@ -434,9 +434,9 @@ root trace is sampled independently, so the session can contain both kept and re
 root decision. Trace context is never propagated from an unsampled RUM session, nor while no session is active: before
 the first session decision, after a session expires until activity renews it, or while consent is refused. A `pending`
 consent does not end or prevent the session, so trace context propagates as when consent is granted. For rejected
-traces in a sampled session, Electron `net` requests omit trace headers, while global `fetch` and `node:http` propagate
-the rejected sampling decision so downstream spans inherit it. Rejected traces are not sent to the spans intake. Their
-HTTP spans still produce RUM resources without trace or span identifiers.
+traces in a sampled session, `patchNet` still injects trace headers, as dd-trace-electron's global `fetch` and
+`node:http` integrations do, so downstream spans inherit the rejected sampling decision. Rejected traces are not sent
+to the spans intake. Their HTTP spans still produce RUM resources without trace or span identifiers.
 
 ### Preload injection
 
