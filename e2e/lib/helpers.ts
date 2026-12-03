@@ -176,7 +176,7 @@ async function launchApp(
     // Surface launch failures before the 30-second test timeout.
     timeout: process.platform === 'win32' ? 20_000 : undefined,
     executablePath: electronPath,
-    args: [join(e2eAppDirectory, 'dist/main.js'), `--user-data-dir=${userDataDir}`],
+    args: [...proxyArgs(), join(e2eAppDirectory, 'dist/main.js'), `--user-data-dir=${userDataDir}`],
     env,
   });
   try {
@@ -248,3 +248,10 @@ export async function cleanupUserDataDir(userDataDir: string): Promise<void> {
 }
 
 export { expect } from '@playwright/test';
+
+// Chromium ignores HTTPS_PROXY on Linux CI, so it would bypass the egress gateway (and use QUIC).
+// Loopback (the local intake) is bypassed implicitly.
+function proxyArgs(): string[] {
+  const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
+  return proxy ? [`--proxy-server=${proxy}`] : [];
+}
