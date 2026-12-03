@@ -757,8 +757,8 @@ Rules are evaluated in order when a root trace starts. The first matching rule d
 to keep; unmatched traces use `traceSampleRate`. Within a sampled RUM session, each root trace is sampled independently,
 so the session can contain both kept and rejected traces. Patterns are case-insensitive globs, child spans inherit the
 root decision, and trace context is never propagated from an unsampled RUM session. For rejected traces in a sampled
-session, Electron `net` requests omit trace headers, while global `fetch` and `node:http` propagate the rejected sampling
-decision so downstream spans inherit it. A rejected HTTP trace still produces an unlinked RUM Resource.
+session, main-process requests carry trace headers with the rejected sampling decision, so downstream spans inherit it.
+A rejected HTTP trace still produces an unlinked RUM Resource.
 
 | Key          | Required | Purpose                                                                   |
 | ------------ | -------- | ------------------------------------------------------------------------- |
