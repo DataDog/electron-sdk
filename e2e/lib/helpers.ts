@@ -189,6 +189,13 @@ async function launchApp(
   }
 }
 
+// Chromium ignores HTTPS_PROXY on Linux CI, so it would bypass the egress gateway (and use QUIC).
+// Loopback (the local intake) is bypassed implicitly.
+function proxyArgs(): string[] {
+  const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
+  return proxy ? [`--proxy-server=${proxy}`] : [];
+}
+
 async function waitForWindowLoaded(electronApp: ElectronApplication): Promise<{ window: Page }> {
   const window = await electronApp.firstWindow();
   window.on('console', (msg) => {
@@ -248,10 +255,3 @@ export async function cleanupUserDataDir(userDataDir: string): Promise<void> {
 }
 
 export { expect } from '@playwright/test';
-
-// Chromium ignores HTTPS_PROXY on Linux CI, so it would bypass the egress gateway (and use QUIC).
-// Loopback (the local intake) is bypassed implicitly.
-function proxyArgs(): string[] {
-  const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
-  return proxy ? [`--proxy-server=${proxy}`] : [];
-}
