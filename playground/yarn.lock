@@ -55,12 +55,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@datadog/datadog-ci@npm:5.28.0":
-  version: 5.28.0
-  resolution: "@datadog/datadog-ci@npm:5.28.0"
+"@datadog/datadog-ci@npm:5.29.0":
+  version: 5.29.0
+  resolution: "@datadog/datadog-ci@npm:5.29.0"
   bin:
     datadog-ci: dist/bundle.js
-  checksum: 10c0/12a47f5b2685aa3c2b364e49474ec888ea926079b528ba94c8a1f4196e527e30c7cc7013aaee5fa4736cc2584b5ba15a41dbdb810b08fa56d6f77c314ada4753
+  checksum: 10c0/caac45c748d3684efb91d724f0e710f2b686cd0fe8dc6165b71ac784ddc106a15962dcfe7af8d54828f33269ed8d44c4881df73fd92adc1af1dddf37fd0a248d
   languageName: node
   linkType: hard
 
@@ -371,12 +371,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:25.9.9":
-  version: 25.9.9
-  resolution: "@types/node@npm:25.9.9"
+"@types/node@npm:25.9.12":
+  version: 25.9.12
+  resolution: "@types/node@npm:25.9.12"
   dependencies:
     undici-types: "npm:>=7.24.0 <7.24.7"
-  checksum: 10c0/2ba08caa7118af2f2761f2f5db9b6304faf5bd027a2dcb72bf6fcae3dd9e470d17045fec27f89023c02e7d4e0661c6e5877174bd39794bef080db8b35ad4a1ea
+  checksum: 10c0/ee2c1c00f70254af5a0e2d5dbf7f4a90b28fe21ee7c7b00d4d3f9c3d1634e41bcd4fd1b7819acf75ee3dbc9c5ca5c5d6784cd9dda8d992fc34f2a9d6a2cec71b
   languageName: node
   linkType: hard
 
@@ -728,10 +728,10 @@ __metadata:
   dependencies:
     "@datadog/browser-logs": "npm:7.17.1"
     "@datadog/browser-rum": "npm:7.17.1"
-    "@datadog/datadog-ci": "npm:5.28.0"
+    "@datadog/datadog-ci": "npm:5.29.0"
     "@datadog/electron-sdk": "portal:.."
     "@playwright/test": "npm:1.65.1"
-    "@types/node": "npm:25.9.9"
+    "@types/node": "npm:25.9.12"
     chokidar: "npm:6.0.0"
     concurrently: "npm:10.0.7"
     electron: "npm:41.1.0"
