@@ -17,6 +17,18 @@ const { mockConsumerUpload, userData } = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({ app: { getPath: () => userData.path } }));
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const writeFile: typeof actual.writeFile = (file, data, options) => {
+    // Consent history writes to the user data root without waiting. Mock that write so it
+    // cannot race with teardown, while keeping real writes to the per-track batch directories.
+    if (typeof file === 'string' && path.dirname(file) === userData.path) return Promise.resolve();
+    return actual.writeFile(file, data, options);
+  };
+  const mocked = { ...actual, writeFile };
+  return { ...mocked, default: mocked };
+});
+
 vi.mock('./standard/StandardBatchConsumer', () => ({
   StandardBatchConsumer: vi.fn().mockImplementation(function (this: unknown) {
     return { upload: mockConsumerUpload };
