@@ -23,7 +23,7 @@ type StandardRawEvent = Exclude<RawEvent, RawProfileEvent | RawReplayEvent>;
 /**
  * Transforms main-process RawEvents into ServerEvents by enriching them with
  * contextual attributes (session, application, view, etc.) via format hooks,
- * then applies beforeSendRum to fully assembled RUM events.
+ * then applies beforeSend callbacks to fully assembled RUM events and logs.
  */
 export class MainAssembly {
   constructor(
@@ -50,11 +50,8 @@ export class MainAssembly {
     if (event.format === EventFormat.LOGS) {
       const hookResult = this.hooks.triggerLogs({ startTime, source, data: event.data });
       if (hookResult !== DISCARDED) {
-        return {
-          kind: EventKind.SERVER,
-          track: EventTrack.LOGS,
-          source,
-          data: {
+        const data = this.beforeSend.applyLog(
+          {
             ...combine(hookResult, event.data),
             // Correlation belongs to the SDK, even when no tracked session is available.
             application_id: hookResult?.application_id,
@@ -63,6 +60,16 @@ export class MainAssembly {
             execution_context: hookResult?.execution_context,
             ddtags: hookResult?.ddtags,
           },
+          'main'
+        );
+        if (!data) {
+          return DISCARDED;
+        }
+        return {
+          kind: EventKind.SERVER,
+          track: EventTrack.LOGS,
+          source,
+          data,
         };
       }
     }

@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isEmptyObject, objectEntries, sanitize } from '@datadog/browser-core';
 import { deepClone, getType } from '@datadog/js-core/util';
-import type { ElectronEventSource, RumBeforeSend } from '../config';
-import type { RumEvent } from '../domain/rum/types';
+import type { BeforeSendContext, ElectronEventSource, LogBeforeSend, RumBeforeSend } from '../config';
+import type { LogEventFields, LogsEvent } from '../domain/logs';
+import type { RumEvent } from '../domain/rum';
 import { display } from '../tools/display';
 
 type ModifiableFieldType = 'string' | 'object' | 'array';
@@ -59,9 +61,76 @@ const MODIFIABLE_FIELD_PATHS_BY_EVENT: Record<RumEvent['type'], ModifiableFieldP
   execution_context: COMMON_MODIFIABLE_FIELD_PATHS,
 };
 
-/** Applies beforeSendRum filtering and supported field changes to fully assembled RUM events. */
+const MODIFIABLE_LOG_FIELD_PATHS: ModifiableFieldPaths = {
+  message: 'string',
+  'error.message': 'string',
+  'error.stack': 'string',
+  'error.causes[].message': 'string',
+  'error.causes[].stack': 'string',
+  'http.url': 'string',
+  'view.name': 'string',
+  'view.url': 'string',
+  'view.referrer': 'string',
+  'execution_context.name': 'string',
+};
+
+const LOG_EVENT_FIELDS = {
+  account: true,
+  application_id: true,
+  date: true,
+  ddtags: true,
+  execution_context: true,
+  message: true,
+  service: true,
+  session: true,
+  session_id: true,
+  status: true,
+  user_action: true,
+  usr: true,
+  view: true,
+} satisfies Record<keyof LogEventFields, true>;
+
+// Keep structured fields on the allowlist above and reserve known dotted aliases explicitly,
+// so that other namespaced customer attributes can still be scrubbed.
+const RESERVED_LOG_FIELDS = new Set([
+  ...Object.keys(LOG_EVENT_FIELDS),
+  '__proto__',
+  '_dd',
+  'account.id',
+  'application',
+  'application.id',
+  'dd',
+  'dd.env',
+  'dd.service',
+  'dd.span_id',
+  'dd.trace_id',
+  'dd.version',
+  'ddsource',
+  'error',
+  'error.source_type',
+  'execution_context.id',
+  'execution_context.type',
+  'http',
+  'logger',
+  'logger.name',
+  'origin',
+  'session.id',
+  'source',
+  'span_id',
+  'trace_id',
+  'user_action.id',
+  'usr.anonymous_id',
+  'usr.id',
+  'version',
+  'view.id',
+]);
+
+/** Applies filtering and supported field changes to fully assembled RUM events and logs. */
 export class BeforeSend {
-  constructor(private readonly beforeSendRum?: RumBeforeSend) {}
+  constructor(
+    private readonly beforeSendRum?: RumBeforeSend,
+    private readonly beforeSendLog?: LogBeforeSend
+  ) {}
 
   apply<T extends RumEvent>(event: T, source: ElectronEventSource): T | undefined {
     const beforeSendRum = this.beforeSendRum;
@@ -70,15 +139,10 @@ export class BeforeSend {
     }
 
     const modifiableFieldPaths = MODIFIABLE_FIELD_PATHS_BY_EVENT[event.type] ?? COMMON_MODIFIABLE_FIELD_PATHS;
-    const result = limitModification(event, modifiableFieldPaths, (modifiableEvent) => {
-      modifiableEvent.context ??= {};
-      try {
-        return beforeSendRum(modifiableEvent, { source });
-      } catch (error) {
-        display.error('beforeSendRum threw an error:', error);
-        return undefined;
-      }
-    });
+    const clone = deepClone(event);
+    clone.context ??= {};
+    const result = callBeforeSend('beforeSendRum', beforeSendRum, clone, source);
+    applyFieldModifications(event, clone, modifiableFieldPaths, sanitize);
 
     if (event.context && isEmptyObject(event.context)) {
       delete event.context;
@@ -104,29 +168,103 @@ export class BeforeSend {
     }
     return undefined;
   }
+
+  applyLog(event: LogsEvent, source: ElectronEventSource): LogsEvent | undefined {
+    if (!this.beforeSendLog) {
+      return event;
+    }
+
+    const clone = deepClone(event);
+    if (callBeforeSend('beforeSendLog', this.beforeSendLog, clone, source) === false) {
+      return undefined;
+    }
+
+    applyFieldModifications(event, clone, MODIFIABLE_LOG_FIELD_PATHS, sanitizeLogValue, reportLogEditError);
+    applyLogAttributes(event, clone);
+    return event;
+  }
 }
 
-function limitModification<T extends Record<string, unknown>, Result>(
-  object: T,
-  modifiableFieldPaths: ModifiableFieldPaths,
-  modifier: (object: T) => Result
-): Result {
-  const clone = deepClone(object);
-  const result = modifier(clone);
-
-  objectEntries(modifiableFieldPaths).forEach(([fieldPath, fieldType]) =>
-    setValueAtPath(object, clone, fieldPath.split(/\.|(?=\[\])/), fieldType)
-  );
-
-  return result;
+function callBeforeSend<T>(
+  name: 'beforeSendRum' | 'beforeSendLog',
+  callback: (event: T, context: BeforeSendContext) => boolean,
+  event: T,
+  source: ElectronEventSource
+): boolean | undefined {
+  try {
+    return callback(event, { source });
+  } catch (error) {
+    display.error(`${name} threw an error:`, error);
+    return undefined;
+  }
 }
 
-function setValueAtPath(object: unknown, clone: unknown, pathSegments: string[], fieldType: ModifiableFieldType): void {
+function applyLogAttributes(event: LogsEvent, clone: Record<string, unknown>): void {
+  for (const key of Object.keys(event)) {
+    if (isCustomLogAttribute(key) && !Object.prototype.hasOwnProperty.call(clone, key)) {
+      delete event[key];
+    }
+  }
+  for (const key of Object.keys(clone)) {
+    if (!isCustomLogAttribute(key)) continue;
+    try {
+      const value = clone[key];
+      if (isDeepStrictEqual(event[key], value)) continue;
+      const sanitized = sanitizeLogValue(value);
+      if (sanitized === undefined) {
+        delete event[key];
+      } else {
+        event[key] = sanitized;
+      }
+    } catch (error) {
+      reportLogEditError(error);
+    }
+  }
+}
+
+function isCustomLogAttribute(key: string): boolean {
+  return !RESERVED_LOG_FIELDS.has(key) && !key.startsWith('_dd.');
+}
+
+function sanitizeLogValue(value: unknown): unknown {
+  // The default sanitizer can print oversized values. Use the existing transport size limit
+  // so a scrubbing callback cannot expose a value in that warning.
+  return sanitize(value, Infinity);
+}
+
+function reportLogEditError(error: unknown): void {
+  display.error('Failed to apply beforeSendLog edits:', error);
+}
+
+function applyFieldModifications(
+  object: Record<string, unknown>,
+  clone: Record<string, unknown>,
+  paths: ModifiableFieldPaths,
+  sanitizeValue: (value: unknown) => unknown,
+  onError?: (error: unknown) => void
+): void {
+  for (const [fieldPath, fieldType] of objectEntries(paths)) {
+    try {
+      setValueAtPath(object, clone, fieldPath.split(/\.|(?=\[])/), fieldType, sanitizeValue);
+    } catch (error) {
+      if (!onError) throw error;
+      onError(error);
+    }
+  }
+}
+
+function setValueAtPath(
+  object: unknown,
+  clone: unknown,
+  pathSegments: string[],
+  fieldType: ModifiableFieldType,
+  sanitizeValue: (value: unknown) => unknown
+): void {
   const [field, ...restPathSegments] = pathSegments;
 
   if (field === '[]') {
     if (Array.isArray(object) && Array.isArray(clone)) {
-      object.forEach((item, index) => setValueAtPath(item, clone[index], restPathSegments, fieldType));
+      object.forEach((item, index) => setValueAtPath(item, clone[index], restPathSegments, fieldType, sanitizeValue));
     }
     return;
   }
@@ -135,18 +273,19 @@ function setValueAtPath(object: unknown, clone: unknown, pathSegments: string[],
     return;
   }
   if (restPathSegments.length > 0) {
-    setValueAtPath(object[field], clone[field], restPathSegments, fieldType);
+    setValueAtPath(object[field], clone[field], restPathSegments, fieldType, sanitizeValue);
     return;
   }
 
-  setNestedValue(object, field, clone[field], fieldType);
+  setNestedValue(object, field, clone[field], fieldType, sanitizeValue);
 }
 
 function setNestedValue(
   object: Record<string, unknown>,
   field: string,
   value: unknown,
-  fieldType: ModifiableFieldType
+  fieldType: ModifiableFieldType,
+  sanitizeValue: (value: unknown) => unknown
 ): void {
   if (object[field] === value) {
     return;
@@ -154,7 +293,7 @@ function setNestedValue(
 
   const newType = getType(value);
   if (newType === fieldType) {
-    object[field] = sanitize(value);
+    object[field] = sanitizeValue(value);
   } else if (fieldType === 'object' && (newType === 'undefined' || newType === 'null')) {
     object[field] = {};
   } else if (fieldType === 'array' && (newType === 'undefined' || newType === 'null')) {

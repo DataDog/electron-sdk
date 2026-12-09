@@ -53,7 +53,8 @@ function buildConfigurationTelemetry(
     batch_upload_frequency: resolveUploadFrequency(configuration),
     use_tracing: useTracing,
     use_trace_sampling_rules: configuration.traceSamplingRules.length > 0,
-    use_before_send: configuration.beforeSendRum !== undefined,
+    // The configuration schema tracks whether any beforeSend callback is configured.
+    use_before_send: configuration.beforeSendRum !== undefined || configuration.beforeSendLog !== undefined,
     // dd-trace is the only tracer the SDK integrates with, so the API is Datadog's whenever tracing is on.
     tracer_api: useTracing ? 'Datadog' : undefined,
     tracer_api_version: useTracing ? tracerVersion : undefined,

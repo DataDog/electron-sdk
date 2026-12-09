@@ -176,9 +176,11 @@ describe('reportConfiguration', () => {
   });
 
   describe('use_before_send', () => {
-    it('reports whether beforeSendRum is configured', () => {
-      expect(report(createTestConfiguration({ beforeSendRum: () => true })).use_before_send).toBe(true);
-      vi.mocked(addConfiguration).mockClear();
+    it.each(['beforeSendRum', 'beforeSendLog'] as const)('reports when %s is configured', (option) => {
+      expect(report(createTestConfiguration({ [option]: () => true })).use_before_send).toBe(true);
+    });
+
+    it('reports false when neither callback is configured', () => {
       expect(report(createTestConfiguration()).use_before_send).toBe(false);
     });
   });

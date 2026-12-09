@@ -263,7 +263,7 @@ await esbuild.build({
 - **Global Context** — Attach custom attributes to RUM events from the main process
 - **User & Account Info** — Attach user and account identity to all RUM events and traces
 - **Operation Monitoring** _(experimental)_ — Track start / succeed / fail steps of critical user-facing workflows
-- **Event Filtering and Scrubbing** — Modify or discard RUM events with `beforeSendRum`
+- **Event Filtering and Scrubbing** — Modify or discard RUM events and logs with `beforeSendRum` and `beforeSendLog`
 - **Tracking Consent** — Collect and send data according to the end user's consent
 - **Source Maps** — Resolve main process and renderer stack traces to your original source code
 
@@ -304,6 +304,30 @@ still sent. Editable string fields must remain strings; use an empty string to c
 Renderer events may first pass through the Browser SDK's `beforeSend`, then through Electron's `beforeSendRum` after
 main-process enrichment. Filtering them at this stage prevents upload but does not undo Browser counters, lifecycle
 effects, or Electron session activity that already occurred. Spans are not passed to this callback.
+
+Use `beforeSendLog` to filter or scrub main-process and renderer logs after Electron enriches them:
+
+```ts
+await init({
+  // ...
+  beforeSendLog: (log, { source }) => {
+    if (source === 'renderer' && log.internal === true) return false;
+    delete log.access_token;
+    if (typeof log.message === 'string') {
+      log.message = log.message.replace(/token=[^&\s]+/g, 'token=[REDACTED]');
+    }
+    return true;
+  },
+});
+```
+
+Editable fields include the message, error and cause messages and stacks, HTTP URL, view name, URL and referrer,
+execution context name, and custom log attributes. Use an empty string to clear a supported string field, or
+`delete` to remove a custom attribute. The SDK ignores edits to correlation fields, user and account identity, service,
+version, tags, and severity. Returning `false` discards the log. If the callback throws,
+the SDK reports the error and keeps the log with any supported edits already made.
+Renderer logs may pass through Browser Logs' `beforeSend` before reaching Electron's `beforeSendLog`.
+Check the type of `message` and `status` before using them as strings, since logs may carry other values or omit them.
 
 ### Tracking Consent
 
@@ -750,6 +774,7 @@ interface FeatureOperationOptions {
 | `defaultPrivacyLevel`     | `'mask' \| 'allow' \| 'mask-user-input'`  | No       | `'mask'`    | Default privacy level for renderer session replay                                                                                                                                    |
 | `allowedRendererHosts`    | `string[]`                                | Yes      | —           | Hostnames allowed for the renderer bridge (required; see table below)                                                                                                                |
 | `beforeSendRum`           | `RumBeforeSend`                           | No       | —           | Modify or discard fully assembled main-process and renderer RUM events                                                                                                               |
+| `beforeSendLog`           | `LogBeforeSend`                           | No       | —           | Modify or discard fully assembled main-process and renderer logs                                                                                                                     |
 
 #### `traceSamplingRules`
 
