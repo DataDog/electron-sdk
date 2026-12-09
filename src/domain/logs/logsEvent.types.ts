@@ -19,7 +19,10 @@ export type LogSource = 'browser' | 'electron';
  * };
  * ```
  */
-export interface LogsEvent {
+export interface LogsEvent extends LogEventFields, Record<string, unknown> {}
+
+/** Named fields shared by the logs pipeline. */
+export interface LogEventFields {
   /** Start of the log in ms from epoch. Resolves the session the event is attributed to. */
   date: number;
   message: string;
@@ -40,5 +43,4 @@ export interface LogsEvent {
   user_action?: { id?: string | string[]; [key: string]: unknown };
   usr?: Record<string, unknown> | null;
   account?: Record<string, unknown> | null;
-  [key: string]: unknown;
 }

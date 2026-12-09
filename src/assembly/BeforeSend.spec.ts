@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LogsEvent } from '../domain/logs';
 import type { RendererRumEvent, RumEvent, RumLongTaskEvent, RumVitalDurationEvent } from '../domain/rum';
 import {
   createServerRumAction,
@@ -309,5 +310,176 @@ describe('beforeSendRum', () => {
 
     expect(beforeSend.apply(event, 'main')).toMatchObject({ error: { message: 'redacted before throw' } });
     expect(display.error).toHaveBeenCalledWith('beforeSendRum threw an error:', expect.any(Error));
+  });
+});
+
+describe('beforeSendLog', () => {
+  const log = { date: 1, status: 'error', message: 'original log' };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes the existing log through when the callback is absent', () => {
+    expect(new BeforeSend().applyLog(log, 'main')).toBe(log);
+  });
+
+  it.each<[string, (value: string) => Partial<LogsEvent>]>([
+    ['message', (message) => ({ message })],
+    ['error.message', (message) => ({ error: { message } })],
+    ['error.stack', (stack) => ({ error: { stack } })],
+    ['error.causes[].message', (message) => ({ error: { causes: [{ message }] } })],
+    ['error.causes[].stack', (stack) => ({ error: { causes: [{ stack }] } })],
+    ['http.url', (url) => ({ http: { url } })],
+    ['view.name', (name) => ({ view: { name } })],
+    ['view.url', (url) => ({ view: { url } })],
+    ['view.referrer', (referrer) => ({ view: { referrer } })],
+    ['execution_context.name', (name) => ({ execution_context: { name } })],
+  ])('applies a supported edit to %s', (_path, fields) => {
+    const event = { ...log, ...fields('original') };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      Object.assign(editable, fields('redacted'));
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({ ...log, ...fields('redacted') });
+  });
+
+  it.each(
+    Object.entries({
+      account: { id: 'account-id' },
+      application_id: 'application-id',
+      date: log.date,
+      ddtags: 'service:original',
+      execution_context: { id: 'execution-context-id', type: 'main-process' },
+      message: log.message,
+      service: 'original',
+      session: { id: 'session-id' },
+      session_id: 'session-id',
+      status: log.status,
+      user_action: { id: 'action-id' },
+      usr: { id: 'user-id' },
+      view: { id: 'view-id' },
+      ['__proto__']: 'original',
+      _dd: { format_version: 2 },
+      '_dd.format_version': 2,
+      'account.id': 'account-id',
+      application: { id: 'application-id' },
+      'application.id': 'application-id',
+      dd: { trace_id: 'trace-id' },
+      'dd.env': 'test',
+      'dd.service': 'original',
+      'dd.span_id': 'span-id',
+      'dd.trace_id': 'trace-id',
+      'dd.version': '1.0.0',
+      ddsource: 'electron',
+      error: { source_type: 'nodejs' },
+      'error.source_type': 'nodejs',
+      'execution_context.id': 'execution-context-id',
+      'execution_context.type': 'main-process',
+      http: { url: 'https://example.com' },
+      logger: { name: 'original' },
+      'logger.name': 'original',
+      origin: 'electron',
+      'session.id': 'session-id',
+      source: 'electron',
+      span_id: 'span-id',
+      trace_id: 'trace-id',
+      'user_action.id': 'action-id',
+      'usr.anonymous_id': 'anonymous-id',
+      'usr.id': 'user-id',
+      version: '1.0.0',
+      'view.id': 'view-id',
+    })
+  )('ignores a numeric replacement or deletion of reserved field %s', (field, original) => {
+    const replaceField = new BeforeSend(undefined, (editable) => {
+      Object.defineProperty(editable, field, { value: 42, enumerable: true });
+      return true;
+    });
+    const deleteField = new BeforeSend(undefined, (editable) => {
+      delete editable[field];
+      return true;
+    });
+
+    expect(replaceField.applyLog({ ...log, [field]: original }, 'main')?.[field]).toEqual(original);
+    expect(deleteField.applyLog({ ...log, [field]: original }, 'main')?.[field]).toEqual(original);
+  });
+
+  it('scrubs custom attributes and supported nested fields while preserving their metadata', () => {
+    const event: LogsEvent = {
+      ...log,
+      view: { id: 'view-id', url: 'https://example.com?token=secret' },
+      error: { source_type: 'nodejs', causes: [{ message: 'secret', stack: 'secret stack' }] },
+      'http.authorization': 'secret',
+      workspace: { region: 'us', token: 'secret' },
+    };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.view!.url = 'https://example.com';
+      editable.view!.id = 'replacement';
+      const error = editable.error as { source_type: string; causes: { message: string }[] };
+      error.causes[0].message = '';
+      error.source_type = 'browser';
+      delete editable['http.authorization'];
+      editable.workspace = { region: 'us' };
+      editable.scrubbed = true;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({
+      ...log,
+      view: { id: 'view-id', url: 'https://example.com' },
+      error: { source_type: 'nodejs', causes: [{ message: '', stack: 'secret stack' }] },
+      workspace: { region: 'us' },
+      scrubbed: true,
+    });
+  });
+
+  it('keeps a renderer log with a non-string message when the callback leaves it as is', () => {
+    const event = { ...log, message: { details: 'legacy renderer payload' } } as unknown as LogsEvent;
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      if (typeof editable.message === 'string') editable.message = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toBe(event);
+    expect(event.message).toEqual({ details: 'legacy renderer payload' });
+  });
+
+  it('drops the log only on an explicit false', () => {
+    expect(new BeforeSend(undefined, () => false).applyLog(log, 'main')).toBeUndefined();
+    expect(new BeforeSend(undefined, () => undefined as unknown as boolean).applyLog(log, 'main')).toBe(log);
+  });
+
+  it('reports a thrown callback error and keeps edits made before the throw', () => {
+    const error = new Error('callback failed');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      throw error;
+    });
+
+    expect(beforeSend.applyLog({ ...log }, 'renderer')).toMatchObject({ message: '[redacted]' });
+    expect(display.error).toHaveBeenCalledWith('beforeSendLog threw an error:', error);
+  });
+
+  it('keeps applying log edits after an unreadable attribute', () => {
+    const error = new Error('attribute unavailable');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      editable.broken = {
+        get value() {
+          throw error;
+        },
+      };
+      editable.token = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog({ ...log, broken: 'original', token: 'secret' }, 'main')).toEqual({
+      ...log,
+      message: '[redacted]',
+      broken: 'original',
+      token: '[redacted]',
+    });
+    expect(display.error).toHaveBeenCalledWith('Failed to apply beforeSendLog edits:', error);
   });
 });
