@@ -22,11 +22,11 @@
     "node-gyp": "12.4.0"
   },
   "devDependencies": {
-    "@datadog/datadog-ci": "5.28.0",
-    "@playwright/test": "1.65.1",
-    "@types/node": "25.9.9",
+    "@datadog/datadog-ci": "5.29.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "25.9.12",
     "chokidar": "6.0.0",
-    "concurrently": "10.0.7",
+    "concurrently": "10.1.0",
     "electron": "41.1.0",
     "electron-reloader": "1.2.3",
     "esbuild": "0.28.2",
