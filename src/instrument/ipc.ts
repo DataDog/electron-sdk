@@ -78,8 +78,8 @@ class IpcCallAnnouncements {
         }
       })
     );
-    // A page load starts with its preload's config request, and a frame can keep its id across page loads (Electron 33
-    // does, 41 doesn't): what the frame's previous page announced is dropped then.
+    // A page load starts with its preload's config request, and a frame can keep its id across page loads (Electron 39
+    // and 40 do, 41 doesn't): what the frame's previous page announced is dropped then.
     ipcMain.on(
       CONFIG_CHANNEL,
       monitor((event: Electron.IpcMainEvent) => {
