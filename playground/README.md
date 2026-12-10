@@ -15,8 +15,8 @@ cd playground && yarn dev
 `PLAYGROUND_TRACKING_CONSENT=pending|not-granted` starts the SDK under that tracking consent (`granted` by default);
 the Tracking Consent buttons change it afterwards.
 
-`DD_ELECTRON_EXPERIMENTAL_IPC_RESOURCES_ENABLED=true` reports the calls to main-process IPC handlers, which most
-buttons make, as RUM resources (see [IPC Resources](../docs/IPC_RESOURCES.md)).
+`DD_ELECTRON_EXPERIMENTAL_IPC_RESOURCES_ENABLED=true` reports the IPC calls most buttons make as RUM resources, on the
+renderer and main-process sides (see [IPC Resources](../docs/IPC_RESOURCES.md)).
 
 ## Testing
 

@@ -1,8 +1,12 @@
 import { datadogRum } from '@datadog/browser-rum';
+import { electronPlugin } from '@datadog/electron-sdk/renderer';
 
 const rumBrowserSdkConfig = window.e2eConfig?.rumBrowserSdk;
 if (rumBrowserSdkConfig) {
-  datadogRum.init(rumBrowserSdkConfig);
+  datadogRum.init({
+    ...rumBrowserSdkConfig,
+    plugins: window.e2eConfig?.electronPluginEnabled ? [electronPlugin()] : undefined,
+  });
 }
 
 const statusDiv = document.getElementById('status') as HTMLDivElement;

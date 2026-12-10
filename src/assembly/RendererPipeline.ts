@@ -15,7 +15,7 @@ import type {
 import { isEmptyObject } from '@datadog/browser-core';
 import { performDraw } from '@datadog/js-core/sample';
 import { monitor, addError as addTelemetryError, type TelemetryEvent } from '../domain/telemetry';
-import { BRIDGE_CHANNEL, setBridgeConfig, type BridgeOptions } from '../common';
+import { BRIDGE_CHANNEL, setBridgeOptions, type BridgeOptions } from '../common';
 import type { FormatHooks } from './hooks';
 import type { RendererRumEvent } from '../domain/rum';
 import type { LogsEvent } from '../domain/logs';
@@ -83,7 +83,7 @@ export class RendererPipeline {
     );
 
     // Published once it listens and this launch's consent and session are recorded (see src/preload/bridge.ts).
-    setBridgeConfig(this.bridgeOptions);
+    setBridgeOptions(this.bridgeOptions);
   }
 
   private onBridgeMessage(msg: string, webContentsId: number): void {
