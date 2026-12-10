@@ -5,12 +5,12 @@ import { DISCARDED } from '@datadog/js-core/assembly';
 import { EventKind, EventSource, EventTrack, LifecycleKind, EventFormat } from '../event';
 import type {
   EventManager,
-  ServerRumEvent,
+  ServerRendererRumEvent,
   ServerTelemetryEvent,
+  ServerLogsEvent,
   BrowserProfileEvent,
   BrowserProfilerTrace,
   RawReplayEvent,
-  ServerLogsEvent,
 } from '../event';
 import { isEmptyObject } from '@datadog/browser-core';
 import { performDraw } from '@datadog/js-core/sample';
@@ -58,7 +58,7 @@ export class RendererPipeline {
     sessionManager: Pick<SessionManager, 'getTrackedSessionId'>
   ) {
     this.viewStartTime = new RendererViewStartTime(sessionManager);
-    this.beforeSend = new BeforeSend(config.beforeSendRum);
+    this.beforeSend = new BeforeSend(config.beforeSendRum, config.beforeSendLog);
     this.logsSampleRate = config.logsSampleRate;
     this.bridgeOptions = {
       defaultPrivacyLevel: config.defaultPrivacyLevel,
@@ -194,7 +194,7 @@ export class RendererPipeline {
       return;
     }
 
-    this.emitRendererEvent(EventTrack.RUM, dataAfterBeforeSend, undefined);
+    this.emitRendererEvent({ track: EventTrack.RUM, data: dataAfterBeforeSend });
   }
 
   /**
@@ -231,7 +231,7 @@ export class RendererPipeline {
       return;
     }
 
-    this.emitRendererEvent(EventTrack.RUM, data, hookResult);
+    this.emitRendererEvent({ track: EventTrack.RUM, data: combine(data, hookResult) });
   }
 
   /**
@@ -248,8 +248,7 @@ export class RendererPipeline {
    */
   private handleLogEvent(eventData: unknown): void {
     // A bridge/SDK version mismatch, or a renderer sending on the channel itself, could put anything
-    // here. The payload is forwarded to intake untouched apart from the hook result, so reject it at
-    // the boundary, as the telemetry/profile/record cases do.
+    // here. Validate the date at the boundary, as the telemetry/profile/record cases do.
     //
     // `date` resolves the session the log is attributed to. It has to be *finite* for the same reason it
     // does for telemetry, and it matters more here: logs have no relay cap, so an `Infinity` date that
@@ -276,27 +275,24 @@ export class RendererPipeline {
       return;
     }
 
-    this.emitRendererEvent(EventTrack.LOGS, data, resolveCustomerContextOverrides(data, hookResult));
+    const assembled = combine(data, resolveCustomerContextOverrides(data, hookResult));
+    const filtered = this.beforeSend.applyLog(assembled, 'renderer');
+    if (filtered) {
+      this.emitRendererEvent({ track: EventTrack.LOGS, data: filtered });
+    }
   }
 
-  /**
-   * Emits an event a renderer's browser SDK already assembled, enriched with what the main process
-   * owns.
-   *
-   * Overrides are merged last, so the application and session the main process owns win over the ones
-   * the renderer reported. Everything else stays the renderer's, see `registerCommonContext`.
-   */
-  private emitRendererEvent<E extends RendererRumEvent | TelemetryEvent | LogsEvent>(
-    track: typeof EventTrack.RUM | typeof EventTrack.LOGS,
-    data: E,
-    overrides: RecursivePartial<E> | undefined
+  private emitRendererEvent(
+    event:
+      | Pick<ServerRendererRumEvent, 'track' | 'data'>
+      | Pick<ServerTelemetryEvent, 'track' | 'data'>
+      | Pick<ServerLogsEvent, 'track' | 'data'>
   ): void {
     this.eventManager.notify({
+      ...event,
       kind: EventKind.SERVER,
-      track,
       source: EventSource.RENDERER,
-      data: combine(data, overrides),
-    } as ServerRumEvent | ServerTelemetryEvent | ServerLogsEvent);
+    });
   }
 }
 

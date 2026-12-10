@@ -21,7 +21,7 @@ import {
   type ServerTelemetryEvent,
 } from '../event';
 import { BRIDGE_CHANNEL, CONFIG_CHANNEL } from '../common';
-import type { RumBeforeSend } from '../config';
+import type { LogBeforeSend, RumBeforeSend } from '../config';
 import { createMockSender, createTestConfiguration, type MockSender } from '../mocks.specUtil';
 import { registerCommonContext } from './commonContext';
 import type { RendererRumEvent } from '../domain/rum';
@@ -705,12 +705,37 @@ describe('RendererPipeline', () => {
       expect(logsEvents[0].data.session).toEqual({ id: null });
     });
 
-    it('drops the log when a hook discards it', () => {
+    it('drops the log before beforeSendLog when an enrichment hook discards it', () => {
+      const beforeSendLog = vi.fn(() => true);
+      new RendererPipeline(eventManager, hooks, createTestConfiguration({ beforeSendLog }), SESSION_MANAGER);
       hooks.registerLogs(() => DISCARDED);
 
       simulateLog();
 
       expect(logsEvents).toHaveLength(0);
+      expect(beforeSendLog).not.toHaveBeenCalled();
+    });
+
+    it('emits only the renderer log kept by beforeSendLog after enrichment', () => {
+      hooks.registerLogs(() => ({ application_id: 'main-app' }));
+      const beforeSendLog = vi.fn<LogBeforeSend>((log) => {
+        if (log.message === 'discard') return false;
+        log.message = 'redacted';
+        return true;
+      });
+      new RendererPipeline(eventManager, hooks, createTestConfiguration({ beforeSendLog }), SESSION_MANAGER);
+
+      simulateLog({ ...RENDERER_LOG_DATA, message: 'keep' });
+      simulateLog({ ...RENDERER_LOG_DATA, message: 'discard' });
+
+      expect(beforeSendLog).toHaveBeenCalledWith(expect.objectContaining({ application_id: 'main-app' }), {
+        source: 'renderer',
+      });
+      expect(logsEvents).toHaveLength(1);
+      expect(logsEvents[0]).toMatchObject({
+        source: EventSource.RENDERER,
+        data: { application_id: 'main-app', message: 'redacted' },
+      });
     });
 
     it('drops renderer logs before enrichment when logsSampleRate is 0', () => {

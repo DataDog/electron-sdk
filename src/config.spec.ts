@@ -460,25 +460,25 @@ describe('buildConfiguration', () => {
     });
   });
 
-  describe('beforeSendRum validation', () => {
+  describe.each(['beforeSendRum', 'beforeSendLog'] as const)('%s validation', (option) => {
     it('preserves a valid callback', () => {
-      const beforeSendRum = vi.fn(() => true);
+      const callback = vi.fn(() => true);
 
-      expect(buildConfiguration({ ...DEFAULT_CONFIG, beforeSendRum })?.beforeSendRum).toBe(beforeSendRum);
+      expect(buildConfiguration({ ...DEFAULT_CONFIG, [option]: callback })?.[option]).toBe(callback);
     });
 
-    it.each([undefined, null])('disables beforeSendRum without an error when set to %s', (beforeSendRum) => {
-      const config = { ...DEFAULT_CONFIG, beforeSendRum } as unknown as InitConfiguration;
+    it.each([undefined, null])('disables the callback without an error when set to %s', (value) => {
+      const config = { ...DEFAULT_CONFIG, [option]: value };
 
-      expect(buildConfiguration(config)?.beforeSendRum).toBeUndefined();
+      expect(buildConfiguration(config)?.[option]).toBeUndefined();
       expect(display.error).not.toHaveBeenCalled();
     });
 
-    it.each(['not-a-function', 42, {}])('logs an error and disables beforeSendRum when set to %o', (beforeSendRum) => {
-      const config = { ...DEFAULT_CONFIG, beforeSendRum } as unknown as InitConfiguration;
+    it.each(['not-a-function', 42, {}])('logs an error and disables the callback when set to %o', (value) => {
+      const config = { ...DEFAULT_CONFIG, [option]: value };
 
-      expect(buildConfiguration(config)?.beforeSendRum).toBeUndefined();
-      expect(display.error).toHaveBeenCalledWith("Configuration error: 'beforeSendRum' must be a function");
+      expect(buildConfiguration(config)?.[option]).toBeUndefined();
+      expect(display.error).toHaveBeenCalledWith(`Configuration error: '${option}' must be a function`);
     });
   });
 

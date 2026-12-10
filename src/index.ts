@@ -69,7 +69,7 @@ export async function init(configuration: InitConfiguration): Promise<boolean> {
   setGlobalContextApi(await GlobalContext.init(hooks));
   // The event pipeline (assembly, telemetry, transport) is set up before the session and the collectors that produce
   // events, so that their events are not dropped and a consent change reaches storage before the session reacts.
-  new MainAssembly(eventManager, hooks, new BeforeSend(config.beforeSendRum));
+  new MainAssembly(eventManager, hooks, new BeforeSend(config.beforeSendRum, config.beforeSendLog));
   startTelemetry(eventManager, config);
   transport = await Transport.create(config, eventManager, trackingConsentManager, pathScrubber);
   sessionManager = await SessionManager.start(eventManager, hooks, config, trackingConsentManager);
@@ -385,6 +385,7 @@ export type {
   BeforeSendContext,
   ElectronEventSource,
   InitConfiguration,
+  LogBeforeSend,
   RumBeforeSend,
   TraceSamplingRule,
 } from './config';

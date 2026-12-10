@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LogsEvent } from '../domain/logs';
 import type { RendererRumEvent, RumEvent, RumLongTaskEvent, RumVitalDurationEvent } from '../domain/rum';
 import {
   createServerRumAction,
@@ -309,5 +310,107 @@ describe('beforeSendRum', () => {
 
     expect(beforeSend.apply(event, 'main')).toMatchObject({ error: { message: 'redacted before throw' } });
     expect(display.error).toHaveBeenCalledWith('beforeSendRum threw an error:', expect.any(Error));
+  });
+});
+
+describe('beforeSendLog', () => {
+  const log = { date: 1, status: 'error', message: 'original log' };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes the existing log through when the callback is absent', () => {
+    expect(new BeforeSend().applyLog(log, 'main')).toBe(log);
+  });
+
+  it('edits supported fields and flattened attributes while protecting metadata', () => {
+    const event: LogsEvent = {
+      ...log,
+      session_id: 'session-id',
+      ddtags: 'service:original',
+      service: 'original',
+      view: { id: 'view-id', url: 'https://example.com?token=secret' },
+      error: { source_type: 'nodejs', causes: [{ message: 'secret', stack: 'secret stack' }] },
+      'http.authorization': 'secret',
+      workspace: { region: 'us', token: 'secret' },
+    };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      editable.view!.url = 'https://example.com';
+      editable.view!.id = 'replacement';
+      const error = editable.error as { source_type: string; causes: { message: string }[] };
+      error.causes[0].message = '';
+      error.source_type = 'browser';
+      editable.session_id = 'replacement';
+      editable['session.id'] = 'replacement';
+      editable.service = 'replacement';
+      delete editable.ddtags;
+      delete editable['http.authorization'];
+      editable.workspace = { region: 'us' };
+      editable.scrubbed = true;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({
+      ...log,
+      message: '[redacted]',
+      session_id: 'session-id',
+      ddtags: 'service:original',
+      service: 'original',
+      view: { id: 'view-id', url: 'https://example.com' },
+      error: { source_type: 'nodejs', causes: [{ message: '', stack: 'secret stack' }] },
+      workspace: { region: 'us' },
+      scrubbed: true,
+    });
+  });
+
+  it('keeps a renderer log with a non-string message when the callback leaves it as is', () => {
+    const event = { ...log, message: { details: 'legacy renderer payload' } } as unknown as LogsEvent;
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      if (typeof editable.message === 'string') editable.message = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toBe(event);
+    expect(event.message).toEqual({ details: 'legacy renderer payload' });
+  });
+
+  it('drops the log only on an explicit false', () => {
+    expect(new BeforeSend(undefined, () => false).applyLog(log, 'main')).toBeUndefined();
+    expect(new BeforeSend(undefined, () => undefined as unknown as boolean).applyLog(log, 'main')).toBe(log);
+  });
+
+  it('reports a thrown callback error and keeps edits made before the throw', () => {
+    const error = new Error('callback failed');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      throw error;
+    });
+
+    expect(beforeSend.applyLog({ ...log }, 'renderer')).toMatchObject({ message: '[redacted]' });
+    expect(display.error).toHaveBeenCalledWith('beforeSendLog threw an error:', error);
+  });
+
+  it('keeps applying log edits after an unreadable attribute', () => {
+    const error = new Error('attribute unavailable');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      editable.broken = {
+        get value() {
+          throw error;
+        },
+      };
+      editable.token = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog({ ...log, broken: 'original', token: 'secret' }, 'main')).toEqual({
+      ...log,
+      message: '[redacted]',
+      broken: 'original',
+      token: '[redacted]',
+    });
+    expect(display.error).toHaveBeenCalledWith('Failed to apply beforeSendLog edits:', error);
   });
 });
