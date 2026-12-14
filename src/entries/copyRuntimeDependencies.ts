@@ -33,6 +33,7 @@ export async function copyRuntimeDependencies(outDir: string, resolveFrom: NodeR
 
   const modules = join(outDir, 'node_modules');
   await fs.mkdir(modules, { recursive: true });
+  await removeRuntimeDirectories(modules, /^\.datadog-runtime-[A-Za-z0-9]{6}$/);
   const staging = await fs.mkdtemp(join(modules, '.datadog-runtime-'));
   try {
     // Finish reading every source tree before replacing any existing output.
@@ -40,6 +41,13 @@ export async function copyRuntimeDependencies(outDir: string, resolveFrom: NodeR
       await copyPackageTree(name, pkg, join(staging, name), ancestors);
     }
     await replacePackages([...roots.keys()], staging, modules);
+    // A complete runtime is now in place, so recovery copies left by earlier runs are no longer needed.
+    for (const name of roots.keys()) {
+      await removeRuntimeDirectories(
+        dirname(join(modules, name)),
+        new RegExp(`^\\.datadog-runtime-[A-Za-z0-9]{6}-${basename(name)}-previous$`)
+      );
+    }
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }
@@ -116,6 +124,15 @@ async function makeDirectoriesWritable(destination: string): Promise<void> {
   for (const directory of directories) {
     const { mode } = await fs.stat(directory);
     if ((mode & 0o200) === 0) await fs.chmod(directory, mode | 0o200);
+  }
+}
+
+async function removeRuntimeDirectories(directory: string, pattern: RegExp): Promise<void> {
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !pattern.test(entry.name)) continue;
+    const path = join(directory, entry.name);
+    await makeDirectoriesWritable(path);
+    await fs.rm(path, { recursive: true, force: true });
   }
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs/promises';
 import type { Stats } from 'node:fs';
@@ -148,7 +148,7 @@ describe('copyRuntimeDependencies', () => {
       { parentPath: destination, name: 'vendor', isDirectory: () => true },
       { parentPath: destination, name: 'index.js', isDirectory: () => false },
     ] as unknown as Awaited<ReturnType<typeof fs.readdir>>;
-    vi.mocked(fs.readdir).mockResolvedValueOnce(entries);
+    vi.mocked(fs.readdir).mockImplementation((directory) => Promise.resolve(directory === destination ? entries : []));
     vi.mocked(fs.stat)
       .mockResolvedValueOnce({ mode: 0o555 } as Stats)
       .mockResolvedValueOnce({ mode: 0o555 } as Stats);
@@ -160,6 +160,57 @@ describe('copyRuntimeDependencies', () => {
       [join(destination, 'vendor'), 0o755],
     ]);
   });
+
+  it.each([true, false])(
+    'cleans interrupted copies and keeps recovery backups until a successful rebuild (success: %s)',
+    async (success) => {
+      const modules = join(output, 'node_modules');
+      const tracerDestination = join(modules, 'dd-trace-electron');
+      const sdkDestination = join(modules, '@datadog/electron-sdk');
+      const abandoned = join(modules, '.datadog-runtime-Abc123');
+      const previousTracerBackup = join(modules, '.datadog-runtime-Def456-dd-trace-electron-previous');
+      const previousSdkBackup = join(modules, '@datadog/.datadog-runtime-Def456-electron-sdk-previous');
+      const unrelated = join(modules, 'application-dependency');
+      const directories = new Map([
+        [tracerDestination, 'old tracer'],
+        [sdkDestination, 'old SDK'],
+        [join(staging, 'dd-trace-electron'), 'new tracer'],
+        [join(staging, '@datadog/electron-sdk'), 'new SDK'],
+        [abandoned, 'interrupted staging'],
+        [previousTracerBackup, 'recovery tracer'],
+        [previousSdkBackup, 'recovery SDK'],
+        [unrelated, 'application dependency'],
+      ]);
+      mockDirectories(directories, () => undefined);
+      vi.mocked(fs.readdir).mockImplementation((directory) =>
+        Promise.resolve(
+          [...directories.keys()]
+            .filter((entry) => dirname(entry) === directory)
+            .map((entry) => ({
+              parentPath: directory,
+              name: basename(entry),
+              isDirectory: () => true,
+            })) as unknown as Awaited<ReturnType<typeof fs.readdir>>
+        )
+      );
+      if (!success) vi.mocked(fs.cp).mockRejectedValueOnce(new Error('Copy failed'));
+
+      const copying = copyRuntimeDependencies(output, createRequire(plugin));
+      if (success) await copying;
+      else await expect(copying).rejects.toThrow('Failed to copy runtime package');
+
+      const expected = new Map([
+        [tracerDestination, success ? 'new tracer' : 'old tracer'],
+        [sdkDestination, success ? 'new SDK' : 'old SDK'],
+        [unrelated, 'application dependency'],
+      ]);
+      if (!success) {
+        expected.set(previousTracerBackup, 'recovery tracer');
+        expected.set(previousSdkBackup, 'recovery SDK');
+      }
+      expect([...directories].sort()).toEqual([...expected].sort());
+    }
+  );
 
   it('reuses the same ancestor package to terminate a dependency cycle', async () => {
     const child = join(source, 'child');

@@ -142,6 +142,8 @@ separate versions for each parent. It stages complete copies before refreshing o
 fails the build if a required package cannot be resolved or copied. Both root packages keep their backups
 until all replacements succeed. A failed replacement restores the previous roots and removes newly added
 roots; if restoration itself fails, the affected backups are retained and reported in the error.
+Rebuilds remove abandoned staging directories before copying and discard retained recovery backups only
+after a complete runtime has been installed successfully.
 If any output root points to its installed package, copying is skipped entirely to leave the installation
 and its dependency links intact.
 
