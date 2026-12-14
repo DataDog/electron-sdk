@@ -53,6 +53,7 @@ export interface TestFixtures {
   beforeSendRumEnabled: boolean;
   fileProfiling: boolean;
   ipcResourcesEnabled: boolean;
+  appEnvironment: Record<string, string>;
 }
 
 /**
@@ -95,11 +96,20 @@ export const test = intakeTest.extend<TestFixtures>({
   ],
 
   electronApp: async (
-    { intake, rumBrowserSdk, sdkConfigOverrides, beforeSendRumEnabled, fileProfiling, ipcResourcesEnabled },
+    {
+      intake,
+      rumBrowserSdk,
+      sdkConfigOverrides,
+      beforeSendRumEnabled,
+      fileProfiling,
+      ipcResourcesEnabled,
+      appEnvironment,
+    },
     use
   ) => {
     const userDataDir = await createUserDataDir();
     const electronApp = await launchApp(intake, userDataDir, rumBrowserSdk, sdkConfigOverrides, {
+      ...appEnvironment,
       ...(beforeSendRumEnabled && { DD_E2E_BEFORE_SEND_RUM: '1' }),
       ...(fileProfiling && { DD_E2E_FILE_PROFILING: '1' }),
       ...(ipcResourcesEnabled && IPC_RESOURCES_ENV),
@@ -130,6 +140,8 @@ export const test = intakeTest.extend<TestFixtures>({
   fileProfiling: [false, { option: true }],
 
   ipcResourcesEnabled: [false, { option: true }],
+
+  appEnvironment: [{}, { option: true }],
 });
 
 async function launchApp(

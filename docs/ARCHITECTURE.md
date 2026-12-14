@@ -491,6 +491,16 @@ Its entrypoint skips `openfeature/register`, and its manifest omits the unused n
 for ASM, IAST, metrics, profiling, and code rewriting. It still declares optional
 `@opentelemetry/api` and `@opentelemetry/api-logs` packages.
 
+Tracer configuration follows the upstream OpenTelemetry environment semantics. `OTEL_SDK_DISABLED=true`
+selects a no-op tracer unless `DD_TRACE_ENABLED=true` explicitly enables tracing. An empty `OTEL_PROPAGATORS`
+is treated as unset; `OTEL_PROPAGATORS=none` or `DD_TRACE_PROPAGATION_STYLE=""` disables propagation.
+Explicit Datadog propagation settings retain precedence.
+
+These are intentional upstream specification fixes with upgrade impact from dd-trace-electron 6.23.0:
+[APMAPI-2418](https://datadoghq.atlassian.net/browse/APMAPI-2418) / [dd-trace-js#11263](https://github.com/DataDog/dd-trace-js/pull/11263)
+and [APMAPI-2475](https://datadoghq.atlassian.net/browse/APMAPI-2475) / [dd-trace-js#11327](https://github.com/DataDog/dd-trace-js/pull/11327).
+The SDK does not override them. See [main-process tracer configuration](../README.md#tracer-environment-configuration).
+
 #### Why bundle it
 
 The SDK is tightly coupled to a specific dd-trace build:

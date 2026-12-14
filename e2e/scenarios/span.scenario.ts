@@ -35,6 +35,61 @@ for (const { description, invoke } of httpSpanCases) {
   });
 }
 
+for (const { description, environment, traces, propagates } of [
+  {
+    description: 'OTEL_SDK_DISABLED=true',
+    environment: { OTEL_SDK_DISABLED: 'true' },
+    traces: false,
+    propagates: false,
+  },
+  {
+    description: 'explicit Datadog tracing opt-in',
+    environment: { OTEL_SDK_DISABLED: 'true', DD_TRACE_ENABLED: 'true' },
+    traces: true,
+    propagates: true,
+  },
+  { description: 'empty OTEL_PROPAGATORS', environment: { OTEL_PROPAGATORS: '' }, traces: true, propagates: true },
+  { description: 'OTEL_PROPAGATORS=none', environment: { OTEL_PROPAGATORS: 'none' }, traces: true, propagates: false },
+  {
+    description: 'explicit Datadog propagation opt-out',
+    environment: { OTEL_PROPAGATORS: '', DD_TRACE_PROPAGATION_STYLE: '' },
+    traces: true,
+    propagates: false,
+  },
+]) {
+  test.describe(`tracer environment configuration: ${description}`, () => {
+    test.use({ appEnvironment: environment });
+
+    test('applies the configured tracing and propagation behavior', async ({ mainPage, intake, testServer }) => {
+      for (const [index, invoke] of [
+        (url: string) => mainPage.mainFetch(url),
+        (url: string) => mainPage.mainNetRequest(url),
+      ].entries()) {
+        const status = 200 + index;
+        const url = testServer.urlFor(status);
+
+        expect(await invoke(url)).toBe(status);
+        await mainPage.flushTransport();
+
+        if (traces) {
+          await intake.waitForSpan((span) => span.name === 'http.request' && span.meta['http.url'] === url);
+          await intake.waitForEventCount('resource', 1, {
+            predicate: (event) => event.body.resource.url === url,
+          });
+        } else {
+          expect(intake.getSpans((span) => span.meta['http.url'] === url)).toHaveLength(0);
+          expect(
+            intake.getReceivedEvents('resource', { predicate: (event) => event.body.resource.url === url })
+          ).toHaveLength(0);
+        }
+        const headers = testServer.headersFor(status);
+        expect(!!headers.traceparent).toBe(propagates);
+        expect(!!headers['x-datadog-trace-id']).toBe(propagates);
+      }
+    });
+  });
+}
+
 test.describe('trace sampling rules', () => {
   test.use({
     sdkConfigOverrides: {

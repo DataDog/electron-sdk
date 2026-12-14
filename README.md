@@ -79,6 +79,19 @@ await init({
 
 > **Deferred init caveat:** windows opened before `init()` resolves are not tracked until they are reloaded. To wait for the end user's consent, call `init()` at startup with `trackingConsent: 'pending'` rather than deferring it (see [Tracking Consent](#tracking-consent)).
 
+##### Tracer environment configuration
+
+Set tracer environment variables before importing `@datadog/electron-sdk/instrument`:
+
+- `OTEL_SDK_DISABLED=true` disables main-process tracing and tracer-derived RUM resources. Set
+  `DD_TRACE_ENABLED=true` as well to keep tracing enabled while disabling a separate OpenTelemetry SDK.
+- An empty `OTEL_PROPAGATORS` uses the default propagators. To disable trace header propagation, set
+  `OTEL_PROPAGATORS=none` or `DD_TRACE_PROPAGATION_STYLE=""` instead. Explicit Datadog propagation
+  settings take precedence over `OTEL_PROPAGATORS`.
+
+When upgrading from a version using dd-trace-electron 6.23.0, check these settings: that tracer ignored
+`OTEL_SDK_DISABLED` for tracing and treated an empty `OTEL_PROPAGATORS` as disabling propagation.
+
 #### Renderer process setup
 
 In order to monitor the renderer process, you must [set up the Browser SDK](https://docs.datadoghq.com/real_user_monitoring/application_monitoring/browser/setup/) in pages loaded by the renderer.
