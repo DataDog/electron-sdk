@@ -135,6 +135,7 @@ __metadata:
     json-schema-to-typescript: "bcaudan/json-schema-to-typescript#bcaudan/add-readonly-support"
     lint-staged: "npm:17.7.0"
     playwright: "npm:1.65.2"
+    pnpm: "npm:10.22.0"
     prettier: "npm:3.10.2"
     rollup: "npm:4.70.0"
     rollup-plugin-dts: "npm:6.5.1"
@@ -3256,6 +3257,18 @@ __metadata:
   version: 8.0.0
   resolution: "pluralize@npm:8.0.0"
   checksum: 10c0/2044cfc34b2e8c88b73379ea4a36fc577db04f651c2909041b054c981cd863dd5373ebd030123ab058d194ae615d3a97cfdac653991e499d10caf592e8b3dc33
+  languageName: node
+  linkType: hard
+
+"pnpm@npm:10.22.0":
+  version: 10.22.0
+  resolution: "pnpm@npm:10.22.0"
+  dependencies:
+    node-gyp: "npm:latest"
+  bin:
+    pnpm: bin/pnpm.cjs
+    pnpx: bin/pnpx.cjs
+  checksum: 10c0/7cac6bfe787a87bbe56caa86dd3badd1c04c3b78cbe840f1c34ec5bf807e39cd7f4eeaa891699940398de9f17b7a49e1f7ae7f475148d035ab52fed0f0afcb06
   languageName: node
   linkType: hard
 

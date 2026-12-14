@@ -3,7 +3,9 @@ node_modules
 coverage
 .yarn
 yarn.lock
+pnpm-lock.yaml
 rum-events-format
 minidump-processor/pkg
 .worktrees
 .claude/worktrees
+e2e/integration/generated
