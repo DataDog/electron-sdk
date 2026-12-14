@@ -14,8 +14,8 @@
     "test": "yarn build && playwright test -c test/playwright.config.ts"
   },
   "dependencies": {
-    "@datadog/browser-logs": "7.17.1",
-    "@datadog/browser-rum": "7.17.1",
+    "@datadog/browser-logs": "7.19.0",
+    "@datadog/browser-rum": "7.19.0",
     "@datadog/electron-sdk": "portal:.."
   },
   "resolutions": {
