@@ -16,11 +16,11 @@
     "build": "vite build -c vite.main.config.ts --mode plugin-copy && vite build -c vite.preload.config.ts --mode plugin-copy && vite build -c vite.renderer.config.ts --mode plugin-copy"
   },
   "dependencies": {
-    "@datadog/browser-rum": "7.17.0",
+    "@datadog/browser-rum": "7.19.0",
     "@datadog/electron-sdk": "file:../../../integration-sdk.tgz"
   },
   "devDependencies": {
     "electron": "41.1.0",
-    "vite": "8.3.6"
+    "vite": "8.4.1"
   }
 }

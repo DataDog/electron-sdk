@@ -1,6 +1,12 @@
 import * as fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
+
+// Vite, esbuild, webpack, and their CJS/ESM bundles must share the same output queue.
+const RUNTIME_COPIES = Symbol.for('@datadog/electron-sdk:runtimeCopies');
+const sharedCopies = globalThis as unknown as Record<symbol, Map<string, Promise<void>> | undefined>;
+const pendingCopies = (sharedCopies[RUNTIME_COPIES] ??= new Map<string, Promise<void>>());
 
 interface RuntimePackage {
   directory: string;
@@ -21,7 +27,6 @@ export async function copyRuntimeDependencies(outDir: string, resolveFrom: NodeR
   for (const name of ['dd-trace-electron', '@datadog/electron-sdk']) {
     roots.set(name, await resolvePackage(name, resolveFrom));
   }
-  const ancestors = new Map([...roots].map(([name, pkg]) => [name, pkg.directory]));
   for (const [name, pkg] of roots) {
     const destination = join(outDir, 'node_modules', name);
     const existingDirectory = await fs.realpath(destination).catch((error: NodeJS.ErrnoException) => {
@@ -33,6 +38,75 @@ export async function copyRuntimeDependencies(outDir: string, resolveFrom: NodeR
 
   const modules = join(outDir, 'node_modules');
   await fs.mkdir(modules, { recursive: true });
+  const canonicalModules = await fs.realpath(modules);
+  const copying = (pendingCopies.get(canonicalModules) ?? Promise.resolve()).then(() =>
+    copyRuntimePackages(canonicalModules, roots)
+  );
+  // A failed build must not poison the queue for the next rebuild.
+  const settled = copying.then(
+    () => undefined,
+    () => undefined
+  );
+  pendingCopies.set(canonicalModules, settled);
+  try {
+    await copying;
+  } finally {
+    if (pendingCopies.get(canonicalModules) === settled) pendingCopies.delete(canonicalModules);
+  }
+}
+
+async function copyRuntimePackages(modules: string, roots: Map<string, RuntimePackage>): Promise<void> {
+  // Register before inspecting other owners: simultaneous processes may both fail, but cannot both proceed.
+  const claim = join(modules, `.datadog-runtime-${process.pid}-${randomUUID()}.lock`);
+  await fs.writeFile(claim, '', { flag: 'wx' });
+  let copyError: unknown;
+  try {
+    await checkRuntimeCopyOwners(modules, claim);
+    await stageRuntimePackages(modules, roots);
+  } catch (error) {
+    copyError = error;
+    throw error;
+  } finally {
+    const cleanupError = await removeRuntimeClaim(claim);
+    if (cleanupError) {
+      if (copyError instanceof Error) Object.assign(copyError, { cleanupErrors: [cleanupError] });
+      else console.warn(cleanupError);
+    }
+  }
+}
+
+async function checkRuntimeCopyOwners(modules: string, claim: string): Promise<void> {
+  for (const entry of await fs.readdir(modules, { withFileTypes: true })) {
+    const owner = /^\.datadog-runtime-(\d+)-[a-f\d-]{36}\.lock$/.exec(entry.name);
+    if (!owner || entry.name === basename(claim)) continue;
+    // The output queue excludes another active copy in this process, so this claim survived an earlier cleanup.
+    if (Number(owner[1]) === process.pid) {
+      const cleanupError = await removeRuntimeClaim(join(modules, entry.name));
+      if (cleanupError) console.warn(cleanupError);
+      continue;
+    }
+    let active = true;
+    try {
+      process.kill(Number(owner[1]), 0);
+    } catch (error) {
+      active = (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    }
+    if (active) throw new Error(`[datadog] Another process is copying runtime dependencies to '${modules}'`);
+    await fs.unlink(join(modules, entry.name));
+  }
+}
+
+async function removeRuntimeClaim(claim: string): Promise<Error | undefined> {
+  try {
+    await fs.unlink(claim);
+    return undefined;
+  } catch (cause) {
+    return Object.assign(new Error(`[datadog] Failed to remove runtime copy ownership claim '${claim}'`), { cause });
+  }
+}
+
+async function stageRuntimePackages(modules: string, roots: Map<string, RuntimePackage>): Promise<void> {
+  const ancestors = new Map([...roots].map(([name, pkg]) => [name, pkg.directory]));
   await removeRuntimeDirectories(modules, /^\.datadog-runtime-[A-Za-z0-9]{6}$/);
   const staging = await fs.mkdtemp(join(modules, '.datadog-runtime-'));
   try {
@@ -170,7 +244,10 @@ async function replacePackages(names: string[], staging: string, modules: string
   }
   // Commit only after every root is installed; earlier roots must remain recoverable until then.
   for (const { backedUp, backup } of replacements) {
-    if (backedUp) await fs.rm(backup, { recursive: true, force: true });
+    if (backedUp) {
+      await makeDirectoriesWritable(backup);
+      await fs.rm(backup, { recursive: true, force: true });
+    }
   }
 }
 

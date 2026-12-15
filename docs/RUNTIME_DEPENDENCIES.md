@@ -144,6 +144,14 @@ until all replacements succeed. A failed replacement restores the previous roots
 roots; if restoration itself fails, the affected backups are retained and reported in the error.
 Rebuilds remove abandoned staging directories before copying and discard retained recovery backups only
 after a complete runtime has been installed successfully.
+Read-only backup directories are made writable before removal.
+Copies targeting the same canonical output directory are queued within the build process, including
+across bundler entry points. A concurrent copy from another live process fails the build before any
+staging cleanup or replacement; rerun that build after the other copy finishes. Ownership claims
+from exited processes or an earlier copy in the same process are removed on the next build.
+Failure to remove a claim does not replace the copy result: a failed copy reports the cleanup error
+in `cleanupErrors` alongside its original cause, while a successful copy warns. A leftover claim from
+the same process does not block later copies, even if its removal still fails.
 If any output root points to its installed package, copying is skipped entirely to leave the installation
 and its dependency links intact.
 

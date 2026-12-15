@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs/promises';
@@ -16,6 +16,8 @@ vi.mock('node:fs/promises', () => ({
   rename: vi.fn(),
   rm: vi.fn(),
   stat: vi.fn(),
+  unlink: vi.fn(),
+  writeFile: vi.fn(),
 }));
 vi.mock('node:module', () => ({ createRequire: vi.fn() }));
 
@@ -35,6 +37,8 @@ const manifests = new Map<
 const resolutions = new Map<string, Record<string, string>>();
 
 describe('copyRuntimeDependencies', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   beforeEach(() => {
     vi.resetAllMocks();
     manifests.clear();
@@ -182,6 +186,26 @@ describe('copyRuntimeDependencies', () => {
         [unrelated, 'application dependency'],
       ]);
       mockDirectories(directories, () => undefined);
+      const readOnlyChild = join(abandoned, 'vendor');
+      directories.set(readOnlyChild, 'read-only package content');
+      const modes = new Map([
+        [abandoned, 0o555],
+        [readOnlyChild, 0o555],
+      ]);
+      vi.mocked(fs.stat).mockImplementation((directory) =>
+        Promise.resolve({ mode: modes.get(String(directory)) ?? 0o755 } as Stats)
+      );
+      vi.mocked(fs.chmod).mockImplementation((directory, mode) => {
+        modes.set(String(directory), Number(mode));
+        return Promise.resolve();
+      });
+      const removeDirectory = vi.mocked(fs.rm).getMockImplementation()!;
+      vi.mocked(fs.rm).mockImplementation((directory, options) => {
+        if (directory === abandoned && [...modes.values()].some((mode) => (mode & 0o200) === 0)) {
+          return Promise.reject(Object.assign(new Error('Read-only staging tree'), { code: 'EACCES' }));
+        }
+        return removeDirectory(directory, options);
+      });
       vi.mocked(fs.readdir).mockImplementation((directory) =>
         Promise.resolve(
           [...directories.keys()]
@@ -199,6 +223,15 @@ describe('copyRuntimeDependencies', () => {
       if (success) await copying;
       else await expect(copying).rejects.toThrow('Failed to copy runtime package');
 
+      expect(vi.mocked(fs.chmod).mock.calls).toEqual([
+        [abandoned, 0o755],
+        [readOnlyChild, 0o755],
+      ]);
+      const removal = vi.mocked(fs.rm).mock.calls.findIndex(([directory]) => directory === abandoned);
+      expect(vi.mocked(fs.chmod).mock.invocationCallOrder[1]).toBeLessThan(
+        vi.mocked(fs.rm).mock.invocationCallOrder[removal]
+      );
+
       const expected = new Map([
         [tracerDestination, success ? 'new tracer' : 'old tracer'],
         [sdkDestination, success ? 'new SDK' : 'old SDK'],
@@ -211,6 +244,233 @@ describe('copyRuntimeDependencies', () => {
       expect([...directories].sort()).toEqual([...expected].sort());
     }
   );
+
+  it.each([true, false])(
+    'serializes output aliases without blocking other outputs (first copy succeeds: %s)',
+    async (success) => {
+      const alias = resolve('output-alias');
+      const other = resolve('other-output');
+      vi.mocked(fs.realpath).mockImplementation((file) =>
+        Promise.resolve(file === join(alias, 'node_modules') ? join(output, 'node_modules') : resolve(String(file)))
+      );
+      let release!: () => void;
+      let started!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const copyingStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const cause = new Error('First copy failed');
+      vi.mocked(fs.cp).mockImplementationOnce(async () => {
+        started();
+        await blocked;
+        if (!success) throw cause;
+      });
+
+      const first = copyRuntimeDependencies(output, createRequire(plugin)).catch((error: unknown) => error);
+      await copyingStarted;
+      const second = copyRuntimeDependencies(alias, createRequire(plugin));
+      try {
+        await copyRuntimeDependencies(other, createRequire(plugin));
+        // The unrelated output completes while the first copy is blocked; its alias must still be waiting.
+        expect(fs.cp).toHaveBeenCalledTimes(3);
+      } finally {
+        release();
+        await second;
+      }
+      const result = await first;
+      if (success) expect(result).toBeUndefined();
+      else expect(result).toHaveProperty('cause', cause);
+      expect(fs.cp).toHaveBeenCalledTimes(success ? 6 : 5);
+    }
+  );
+
+  it.each(['running', 'permission denied'])(
+    'leaves another process staging untouched when its owner is %s',
+    async (state) => {
+      const owner = process.pid + 1;
+      const claim = join(output, `node_modules/.datadog-runtime-${owner}-00000000-0000-0000-0000-000000000000.lock`);
+      vi.mocked(fs.readdir).mockResolvedValue([
+        { name: basename(claim), isDirectory: () => false },
+      ] as unknown as Awaited<ReturnType<typeof fs.readdir>>);
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        if (state === 'permission denied') throw Object.assign(new Error('Not permitted'), { code: 'EPERM' });
+        return true;
+      });
+
+      await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toThrow(
+        'Another process is copying runtime dependencies'
+      );
+
+      expect(fs.mkdtemp).not.toHaveBeenCalled();
+      expect(fs.cp).not.toHaveBeenCalled();
+      expect(fs.rm).not.toHaveBeenCalled();
+      expect(fs.unlink).not.toHaveBeenCalledWith(claim);
+    }
+  );
+
+  it('keeps a queued successor when a third copy starts after the first settles', async () => {
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    let firstStarted!: () => void;
+    let secondStarted!: () => void;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const secondBlocked = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const firstCopying = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const secondCopying = new Promise<void>((resolve) => {
+      secondStarted = resolve;
+    });
+    // Independent outputs have separate staging paths and serve as an async barrier.
+    vi.mocked(fs.mkdtemp).mockImplementation((prefix) => Promise.resolve(String(prefix) + 'Abc123'));
+    const queuedStaging = join(output, 'node_modules/.datadog-runtime-Abc123/dd-trace-electron');
+    let copies = 0;
+    vi.mocked(fs.cp).mockImplementation(async (_source, destination) => {
+      if (destination !== queuedStaging) return;
+      copies++;
+      if (copies === 1) {
+        firstStarted();
+        await firstBlocked;
+      }
+      if (copies === 2) {
+        secondStarted();
+        await secondBlocked;
+      }
+    });
+
+    const first = copyRuntimeDependencies(output, createRequire(plugin));
+    await firstCopying;
+    const second = copyRuntimeDependencies(output, createRequire(plugin));
+    let third: Promise<void> | undefined;
+    try {
+      await copyRuntimeDependencies(resolve('other-output'), createRequire(plugin));
+      releaseFirst();
+      await first;
+      await secondCopying;
+      third = copyRuntimeDependencies(output, createRequire(plugin));
+      await copyRuntimeDependencies(resolve('other-output'), createRequire(plugin));
+
+      expect(copies).toBe(2);
+    } finally {
+      releaseFirst();
+      releaseSecond();
+      await Promise.all([first, second, third]);
+    }
+    expect(copies).toBe(3);
+  });
+
+  it.each([true, false])(
+    'preserves the copy result and rebuilds after failed claim cleanup (copy succeeds: %s)',
+    async (success) => {
+      const modules = join(output, 'node_modules');
+      const claims = new Set<string>();
+      const cleanupError = Object.assign(new Error('Claim is busy'), { code: 'EACCES' });
+      const copyError = new Error('Copy failed');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const kill = vi.spyOn(process, 'kill');
+      vi.mocked(fs.writeFile).mockImplementation((file) => {
+        claims.add(file as string);
+        return Promise.resolve();
+      });
+      vi.mocked(fs.unlink).mockImplementation((file) => {
+        claims.delete(String(file));
+        return Promise.resolve();
+      });
+      vi.mocked(fs.unlink).mockRejectedValueOnce(cleanupError);
+      vi.mocked(fs.readdir).mockImplementation(
+        (directory) =>
+          Promise.resolve(
+            directory === modules
+              ? [...claims].map((claim) => ({ name: basename(claim), isDirectory: () => false }))
+              : []
+          ) as unknown as ReturnType<typeof fs.readdir>
+      );
+      if (!success) vi.mocked(fs.cp).mockRejectedValueOnce(copyError);
+
+      const result = await copyRuntimeDependencies(output, createRequire(plugin)).catch((error: unknown) => error);
+
+      const previousClaim = [...claims][0];
+      expect(previousClaim).toBeDefined();
+      if (success) {
+        expect(result).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith(expect.objectContaining({ cause: cleanupError }));
+      } else {
+        expect(result).toHaveProperty('cause', copyError);
+        expect(result).toHaveProperty('cleanupErrors.0.cause', cleanupError);
+        expect(result).toHaveProperty('cleanupErrors.0.message', expect.stringContaining(previousClaim));
+        expect(warn).not.toHaveBeenCalled();
+      }
+
+      await copyRuntimeDependencies(output, createRequire(plugin));
+
+      expect(claims.size).toBe(0);
+      expect(fs.unlink).toHaveBeenCalledWith(previousClaim);
+      expect(kill).not.toHaveBeenCalled();
+      expect(fs.cp).toHaveBeenCalledTimes(success ? 4 : 3);
+    }
+  );
+
+  it('rebuilds even when an abandoned claim from this process still cannot be removed', async () => {
+    const claim = join(
+      output,
+      `node_modules/.datadog-runtime-${process.pid}-00000000-0000-0000-0000-000000000000.lock`
+    );
+    const cause = new Error('Abandoned claim is busy');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const kill = vi.spyOn(process, 'kill');
+    vi.mocked(fs.readdir).mockResolvedValue([{ name: basename(claim), isDirectory: () => false }] as unknown as Awaited<
+      ReturnType<typeof fs.readdir>
+    >);
+    vi.mocked(fs.unlink).mockImplementation((file) => (file === claim ? Promise.reject(cause) : Promise.resolve()));
+
+    await copyRuntimeDependencies(output, createRequire(plugin));
+
+    expect(fs.cp).toHaveBeenCalledTimes(2);
+    expect(kill).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ cause }));
+    expect(warn.mock.calls[0][0]).toHaveProperty('message', expect.stringContaining(claim));
+  });
+
+  it('ignores its own claim and removes it when copying finishes', async () => {
+    vi.mocked(fs.readdir).mockImplementation(() =>
+      Promise.resolve(
+        vi.mocked(fs.writeFile).mock.calls.map(([file]) => ({
+          name: basename(file as string),
+          isDirectory: () => false,
+        })) as unknown as Awaited<ReturnType<typeof fs.readdir>>
+      )
+    );
+    const kill = vi.spyOn(process, 'kill');
+
+    await copyRuntimeDependencies(output, createRequire(plugin));
+
+    expect(fs.cp).toHaveBeenCalledTimes(2);
+    expect(kill).not.toHaveBeenCalled();
+    expect(fs.unlink).toHaveBeenCalledTimes(1);
+    expect(fs.unlink).toHaveBeenCalledWith(vi.mocked(fs.writeFile).mock.calls[0][0]);
+  });
+
+  it('removes a claim left by an exited process before rebuilding', async () => {
+    const owner = process.pid + 1;
+    const claim = join(output, `node_modules/.datadog-runtime-${owner}-00000000-0000-0000-0000-000000000000.lock`);
+    vi.mocked(fs.readdir).mockResolvedValue([{ name: basename(claim), isDirectory: () => false }] as unknown as Awaited<
+      ReturnType<typeof fs.readdir>
+    >);
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('No process'), { code: 'ESRCH' });
+    });
+
+    await copyRuntimeDependencies(output, createRequire(plugin));
+
+    expect(fs.unlink).toHaveBeenCalledWith(claim);
+    expect(fs.cp).toHaveBeenCalledTimes(2);
+  });
 
   it('reuses the same ancestor package to terminate a dependency cycle', async () => {
     const child = join(source, 'child');
@@ -305,9 +565,14 @@ describe('copyRuntimeDependencies', () => {
   });
 
   it('copies into an output directory without existing packages', async () => {
+    let created = false;
+    vi.mocked(fs.mkdir).mockImplementation(() => {
+      created = true;
+      return Promise.resolve(undefined);
+    });
     vi.mocked(fs.realpath).mockImplementation((file) => {
       const directory = resolve(String(file));
-      return directory.startsWith(output)
+      return directory.startsWith(output) && !created
         ? Promise.reject(Object.assign(new Error('Missing output'), { code: 'ENOENT' }))
         : Promise.resolve(directory);
     });
@@ -474,9 +739,81 @@ describe('copyRuntimeDependencies', () => {
     );
   });
 
-  it('retains the backup outside staging and reports both errors if restoration also fails', async () => {
+  it('makes read-only previous package trees writable before deleting their backups', async () => {
+    const tracerDestination = join(output, 'node_modules/dd-trace-electron');
+    const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
+    const sdkBackup = join(output, 'node_modules/@datadog/.datadog-runtime-test-electron-sdk-previous');
+    const backups = [tracerBackup, sdkBackup];
+    const directories = new Map([
+      [tracerDestination, 'old tracer'],
+      [sdkDestination, 'old SDK'],
+      [join(staging, 'dd-trace-electron'), 'new tracer'],
+      [join(staging, '@datadog/electron-sdk'), 'new SDK'],
+    ]);
+    mockDirectories(directories, () => undefined);
+    const modes = new Map<string, number>(
+      backups.flatMap(
+        (backup) =>
+          [
+            [backup, 0o555],
+            [join(backup, 'vendor'), 0o555],
+          ] as const
+      )
+    );
+    vi.mocked(fs.readdir).mockImplementation(
+      (directory) =>
+        Promise.resolve(
+          backups.includes(String(directory))
+            ? [{ parentPath: directory, name: 'vendor', isDirectory: () => true }]
+            : []
+        ) as unknown as ReturnType<typeof fs.readdir>
+    );
+    vi.mocked(fs.stat).mockImplementation((directory) =>
+      Promise.resolve({ mode: modes.get(String(directory)) ?? 0o755 } as Stats)
+    );
+    vi.mocked(fs.chmod).mockImplementation((directory, mode) => {
+      modes.set(String(directory), Number(mode));
+      return Promise.resolve();
+    });
+    const removeDirectory = vi.mocked(fs.rm).getMockImplementation()!;
+    vi.mocked(fs.rm).mockImplementation((directory, options) => {
+      if (
+        backups.includes(String(directory)) &&
+        [String(directory), join(String(directory), 'vendor')].some((path) => (modes.get(path)! & 0o200) === 0)
+      ) {
+        return Promise.reject(Object.assign(new Error('Read-only backup'), { code: 'EACCES' }));
+      }
+      return removeDirectory(directory, options);
+    });
+
+    await copyRuntimeDependencies(output, createRequire(plugin));
+
+    expect([...directories].sort()).toEqual(
+      [
+        [tracerDestination, 'new tracer'],
+        [sdkDestination, 'new SDK'],
+      ].sort()
+    );
+    expect(vi.mocked(fs.chmod).mock.calls).toEqual(
+      backups.flatMap((backup) => [
+        [backup, 0o755],
+        [join(backup, 'vendor'), 0o755],
+      ])
+    );
+    for (const backup of backups) {
+      const chmod = vi.mocked(fs.chmod).mock.calls.findIndex(([path]) => path === join(backup, 'vendor'));
+      const removal = vi.mocked(fs.rm).mock.calls.findIndex(([path]) => path === backup);
+      expect(vi.mocked(fs.chmod).mock.invocationCallOrder[chmod]).toBeLessThan(
+        vi.mocked(fs.rm).mock.invocationCallOrder[removal]
+      );
+    }
+  });
+
+  it.each([true, false])('retains restoration errors when claim cleanup succeeds: %s', async (cleanupSucceeds) => {
     const copyError = new Error('Replacement failed');
     const restoreError = new Error('Restoration failed');
+    const cleanupError = new Error('Claim removal failed');
+    if (!cleanupSucceeds) vi.mocked(fs.unlink).mockRejectedValueOnce(cleanupError);
     vi.mocked(fs.rename)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(copyError)
@@ -486,6 +823,7 @@ describe('copyRuntimeDependencies', () => {
     await expect(copying).rejects.toHaveProperty('cause', copyError);
     await expect(copying).rejects.toHaveProperty('restoreErrors.0.cause', restoreError);
     await expect(copying).rejects.toHaveProperty('restoreErrors.0.message', expect.stringContaining(tracerBackup));
+    if (!cleanupSucceeds) await expect(copying).rejects.toHaveProperty('cleanupErrors.0.cause', cleanupError);
 
     expect(fs.rename).toHaveBeenLastCalledWith(tracerBackup, join(output, 'node_modules/dd-trace-electron'));
     expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
