@@ -8,6 +8,7 @@ import { display } from '../tools/display';
 
 type ModifiableFieldType = 'string' | 'object' | 'array';
 type ModifiableFieldPaths = Record<string, ModifiableFieldType>;
+type ClonedArrayItems = WeakMap<unknown[], readonly unknown[]>;
 
 const COMMON_MODIFIABLE_FIELD_PATHS: ModifiableFieldPaths = {
   'view.name': 'string',
@@ -90,10 +91,25 @@ const LOG_EVENT_FIELDS = {
   view: true,
 } satisfies Record<keyof LogEventFields, true>;
 
-// Keep structured fields on the allowlist above and reserve known dotted aliases explicitly,
+// TODO(RUM-18372): Review shared log field definitions with Browser Logs.
+// Browser Logs: https://github.com/DataDog/browser-sdk/blob/main/packages/browser-logs/src/logsEvent.types.ts
+const SDK_LOG_OBJECT_FIELDS = new Map<string, readonly string[]>([
+  ['account', ['id', 'name']],
+  ['error', ['causes', 'fingerprint', 'handling', 'kind', 'message', 'source_type', 'stack', 'wasm_modules']],
+  ['execution_context', ['id', 'name', 'type']],
+  ['http', ['method', 'status_code', 'url']],
+  ['logger', ['name']],
+  ['session', ['id']],
+  ['user_action', ['id']],
+  ['usr', ['anonymous_id', 'email', 'id', 'name']],
+  ['view', ['id', 'name', 'referrer', 'url']],
+]);
+
+// Keep SDK-owned edits on the allowlist above and reserve known dotted aliases explicitly,
 // so that other namespaced customer attributes can still be scrubbed.
 const RESERVED_LOG_FIELDS = new Set([
   ...Object.keys(LOG_EVENT_FIELDS),
+  ...SDK_LOG_OBJECT_FIELDS.keys(),
   '__proto__',
   '_dd',
   'account.id',
@@ -106,12 +122,9 @@ const RESERVED_LOG_FIELDS = new Set([
   'dd.trace_id',
   'dd.version',
   'ddsource',
-  'error',
   'error.source_type',
   'execution_context.id',
   'execution_context.type',
-  'http',
-  'logger',
   'logger.name',
   'origin',
   'session.id',
@@ -175,12 +188,23 @@ export class BeforeSend {
     }
 
     const clone = deepClone(event);
+    const clonedArrayItems: ClonedArrayItems = new WeakMap();
+    for (const key of SDK_LOG_OBJECT_FIELDS.keys()) {
+      rememberClonedArrayItems(event[key], clone[key], clonedArrayItems);
+    }
     if (callBeforeSend('beforeSendLog', this.beforeSendLog, clone, source) === false) {
       return undefined;
     }
 
-    applyFieldModifications(event, clone, MODIFIABLE_LOG_FIELD_PATHS, sanitizeLogValue, reportLogEditError);
-    applyLogAttributes(event, clone);
+    applyFieldModifications(
+      event,
+      clone,
+      MODIFIABLE_LOG_FIELD_PATHS,
+      sanitizeLogValue,
+      reportLogEditError,
+      clonedArrayItems
+    );
+    applyLogAttributes(event, clone, clonedArrayItems);
     return event;
   }
 }
@@ -199,16 +223,25 @@ function callBeforeSend<T>(
   }
 }
 
-function applyLogAttributes(event: LogsEvent, clone: Record<string, unknown>): void {
+function applyLogAttributes(
+  event: LogsEvent,
+  clone: Record<string, unknown>,
+  clonedArrayItems: ClonedArrayItems
+): void {
   for (const key of Object.keys(event)) {
     if (isCustomLogAttribute(key) && !Object.prototype.hasOwnProperty.call(clone, key)) {
       delete event[key];
     }
   }
   for (const key of Object.keys(clone)) {
-    if (!isCustomLogAttribute(key)) continue;
+    const sdkFields = SDK_LOG_OBJECT_FIELDS.get(key);
+    if (!sdkFields && !isCustomLogAttribute(key)) continue;
     try {
       const value = clone[key];
+      if (sdkFields) {
+        removeDeletedLogProperties(event[key], value, clonedArrayItems, sdkFields);
+        continue;
+      }
       if (isDeepStrictEqual(event[key], value)) continue;
       const sanitized = sanitizeLogValue(value);
       if (sanitized === undefined) {
@@ -218,6 +251,65 @@ function applyLogAttributes(event: LogsEvent, clone: Record<string, unknown>): v
       }
     } catch (error) {
       reportLogEditError(error);
+    }
+  }
+}
+
+function rememberClonedArrayItems(original: unknown, clone: unknown, clonedArrayItems: ClonedArrayItems): void {
+  if (Array.isArray(original) && Array.isArray(clone)) {
+    // Keep the copied items tied to their original positions when the callback reorders the array.
+    clonedArrayItems.set(original, clone.slice());
+    original.forEach((item, index) => rememberClonedArrayItems(item, clone[index], clonedArrayItems));
+  } else if (isValidObject(original) && isValidObject(clone)) {
+    for (const key of Object.keys(original)) {
+      rememberClonedArrayItems(original[key], clone[key], clonedArrayItems);
+    }
+  }
+}
+
+function matchEditedArrayItems(
+  copiedItems: readonly unknown[],
+  edited: readonly unknown[],
+  allowReplacements = false
+): unknown[] {
+  const retainedItems = new Set(edited);
+  const originalItems = allowReplacements ? new Set(copiedItems) : undefined;
+  // A replacement can supply typed edits at its index when retained items have stayed in place.
+  const canApplyReplacements =
+    originalItems &&
+    edited.length === copiedItems.length &&
+    edited.every((item, index) => !originalItems.has(item) || item === copiedItems[index]);
+
+  return copiedItems.map((item, index) => {
+    if (retainedItems.has(item)) return item;
+    return canApplyReplacements ? edited[index] : undefined;
+  });
+}
+
+function removeDeletedLogProperties(
+  original: unknown,
+  edited: unknown,
+  clonedArrayItems: ClonedArrayItems,
+  sdkFields?: readonly string[]
+): void {
+  if (Array.isArray(original) && Array.isArray(edited)) {
+    const copiedItems = clonedArrayItems.get(original);
+    if (copiedItems) {
+      const editedItems = matchEditedArrayItems(copiedItems, edited);
+      original.forEach((item, index) => removeDeletedLogProperties(item, editedItems[index], clonedArrayItems));
+    }
+    return;
+  }
+  if (!isValidObject(original) || !isValidObject(edited)) {
+    return;
+  }
+  for (const key of Object.keys(original)) {
+    if (sdkFields?.includes(key)) continue;
+    const property = Object.getOwnPropertyDescriptor(edited, key);
+    if (property) {
+      removeDeletedLogProperties(original[key], property.value, clonedArrayItems);
+    } else {
+      delete original[key];
     }
   }
 }
@@ -241,11 +333,12 @@ function applyFieldModifications(
   clone: Record<string, unknown>,
   paths: ModifiableFieldPaths,
   sanitizeValue: (value: unknown) => unknown,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  clonedArrayItems?: ClonedArrayItems
 ): void {
   for (const [fieldPath, fieldType] of objectEntries(paths)) {
     try {
-      setValueAtPath(object, clone, fieldPath.split(/\.|(?=\[])/), fieldType, sanitizeValue);
+      setValueAtPath(object, clone, fieldPath.split(/\.|(?=\[])/), fieldType, sanitizeValue, clonedArrayItems);
     } catch (error) {
       if (!onError) throw error;
       onError(error);
@@ -258,13 +351,18 @@ function setValueAtPath(
   clone: unknown,
   pathSegments: string[],
   fieldType: ModifiableFieldType,
-  sanitizeValue: (value: unknown) => unknown
+  sanitizeValue: (value: unknown) => unknown,
+  clonedArrayItems?: ClonedArrayItems
 ): void {
   const [field, ...restPathSegments] = pathSegments;
 
   if (field === '[]') {
     if (Array.isArray(object) && Array.isArray(clone)) {
-      object.forEach((item, index) => setValueAtPath(item, clone[index], restPathSegments, fieldType, sanitizeValue));
+      const copiedItems = clonedArrayItems?.get(object);
+      const editedItems = copiedItems ? matchEditedArrayItems(copiedItems, clone, true) : clone;
+      object.forEach((item, index) =>
+        setValueAtPath(item, editedItems[index], restPathSegments, fieldType, sanitizeValue, clonedArrayItems)
+      );
     }
     return;
   }
@@ -273,7 +371,7 @@ function setValueAtPath(
     return;
   }
   if (restPathSegments.length > 0) {
-    setValueAtPath(object[field], clone[field], restPathSegments, fieldType, sanitizeValue);
+    setValueAtPath(object[field], clone[field], restPathSegments, fieldType, sanitizeValue, clonedArrayItems);
     return;
   }
 

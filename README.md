@@ -323,9 +323,16 @@ await init({
 
 Editable fields include the message, error and cause messages and stacks, HTTP URL, view name, URL and referrer,
 execution context name, and custom log attributes. Use an empty string to clear a supported string field, or
-`delete` to remove a custom attribute. The SDK ignores edits to correlation fields, user and account identity, service,
-version, tags, and severity. Returning `false` discards the log. If the callback throws,
-the SDK reports the error and keeps the log with any supported edits already made.
+`delete` to remove a custom attribute. This includes nested properties inside `account`, `error`, `execution_context`,
+`http`, `logger`, `session`, `user_action`, `usr`, and `view`. The SDK ignores edits to correlation fields,
+user and account identity, service, version, tags, and severity.
+
+Within those fields, use `delete` on properties of existing custom array items. The SDK preserves array membership and
+order. Cause messages and stacks are editable. The SDK preserves all other item properties in `error.causes` and
+`error.wasm_modules`.
+
+Returning `false` discards the log. If the callback throws, the SDK reports the error and keeps the log with any supported
+edits already made.
 Renderer logs may pass through Browser Logs' `beforeSend` before reaching Electron's `beforeSendLog`.
 Check the type of `message` and `status` before using them as strings, since logs may carry other values or omit them.
 
