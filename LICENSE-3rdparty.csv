@@ -46,6 +46,7 @@ npm-dev,jsdom,MIT,Copyright (c) 2010 Elijah Insua
 npm-dev,lint-staged,MIT,Copyright (c) 2016 Andrey Okonetchnikov
 npm-dev,node-loader,MIT,Copyright (c) JS Foundation and other contributors
 npm-dev,playwright,Apache-2.0,Copyright Microsoft Corporation
+npm-dev,pnpm,MIT,Copyright (c) 2015-2016 Rico Sta. Cruz and other contributors; Copyright (c) 2016-2025 Zoltan Kochan and other contributors
 npm-dev,prettier,MIT,Copyright James Long and contributors
 npm-dev,rollup,MIT,Copyright (c) 2017 Rollup contributors (https://github.com/rollup/rollup/graphs/contributors)
 npm-dev,rollup-plugin-dts,LGPL-3.0-only,Copyright Arpad Borsos

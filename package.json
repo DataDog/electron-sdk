@@ -141,6 +141,7 @@
     "json-schema-to-typescript": "bcaudan/json-schema-to-typescript#bcaudan/add-readonly-support",
     "lint-staged": "17.7.0",
     "playwright": "1.65.2",
+    "pnpm": "10.22.0",
     "prettier": "3.10.2",
     "rollup": "4.70.0",
     "rollup-plugin-dts": "6.5.1",
