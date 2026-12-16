@@ -2,6 +2,62 @@
 
 All notable changes to `@datadog/electron-sdk` are documented here.
 
+## [1.1.0] - 2026-12-16
+
+This release adds main-process logging and the `beforeSendLog` callback. With `copyRuntimeDependencies: true`, bundler plugins now preserve dependency trees from isolated pnpm installs and fail the build if a required dependency cannot be resolved or copied.
+
+**Packaging upgrade from 1.0.0**
+
+If your packager stages `dd-trace` by name for the Electron SDK, update that entry to `dd-trace-electron`. Packagers that stage the full production dependency tree pick up the new tracer automatically. [Runtime dependencies](https://github.com/DataDog/electron-sdk/blob/v1.1.0/docs/RUNTIME_DEPENDENCIES.md)
+
+### ✨ Features
+
+- ✨ [RUM-19384] Add `beforeSendLog` for Electron logs (#323)
+- ✨ [RUM-18780] Add main-process logs (#252)
+
+### 🐛 Bug Fixes
+
+- 🐛 [RUM-20285] Preserve runtime dependency trees across bundlers (#303)
+- 🐛 [RUM-18780] Bound JSON events and drop non-retryable batches (#292)
+- 🐛 [RUM-18780] Fix main-process log sampling import (#307)
+- 🐛 [RUM-17776] Keep batch files that cannot be read (#302)
+
+### 📝 Documentation
+
+- 📝 Align operation alias removal wording (#284)
+
+### ⚡ Performance
+
+- ⚡️ Evict completed batches on rotation instead of every post (#304)
+
+### Internal
+
+- 👷 Update @datadog/js-core and browser-sdk (#319)
+- 👷 Update dependency lint-staged to v17.7.0 (#326)
+- 👷 Update all non-major dependencies (minor/patch) (#325)
+- 👷 Update all non-major dependencies (minor/patch) (#320)
+- 👷 Update all non-major dependencies (minor/patch) (#321)
+- ⚗️ [RUM-18778] Collect main-process IPC handlers as RUM resources (experimental) (#293)
+- 👷 Update all non-major dependencies (minor/patch) (#309)
+- 👷 Update Yarn to v4.19.0 (#312)
+- 👷 Open dedicated Renovate PRs for dd-trace-electron and js-core (#313)
+- 👷 Update dependency eslint-plugin-unicorn to v80 (#311)
+- 👷 Update all non-major dependencies (minor/patch) (#310)
+- 👷 Update all non-major dependencies (minor/patch) (#305)
+- 👷 Update all non-major dependencies (minor/patch) (#306)
+- ♻️ Switch from dd-trace to dd-trace-electron (#186)
+- 👷 Clean up build warnings and local linting (#286)
+- 👷 Update dependency concurrently to v10.0.7 (#297)
+- 👷 Update dependency jsdom to v31 (#296)
+- 👷 Update all non-major dependencies (minor/patch) (#295)
+- 👷 Update all non-major dependencies (minor/patch) (#289)
+- 👷 Update all non-major dependencies (minor/patch) (#162)
+- 👷 Update electron-forge monorepo to v8 (#272)
+- 👷 Document scope and consistency in conventions, the review guide, and the PR template (#268)
+- 👷 Download Windows 7-Zip installer from GitHub (#283)
+- 👷 Update dependency eslint-plugin-unicorn to v79 (#282)
+- 👷 Update dependency chokidar to v6 (#281)
+
 ## [1.0.0] - 2026-10-29
 
 This is the first generally available release. It turns on execution context tracking for everyone, rewrites app paths to be root-relative so stack traces resolve with uploaded source maps, and adds a tracking consent API.
