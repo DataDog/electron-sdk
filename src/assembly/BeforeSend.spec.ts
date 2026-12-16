@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LogsEvent } from '../domain/logs';
 import type { RendererRumEvent, RumEvent, RumLongTaskEvent, RumVitalDurationEvent } from '../domain/rum';
 import {
   createServerRumAction,
@@ -309,5 +310,308 @@ describe('beforeSendRum', () => {
 
     expect(beforeSend.apply(event, 'main')).toMatchObject({ error: { message: 'redacted before throw' } });
     expect(display.error).toHaveBeenCalledWith('beforeSendRum threw an error:', expect.any(Error));
+  });
+});
+
+describe('beforeSendLog', () => {
+  const log = { date: 1, status: 'error', message: 'original log' };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes the existing log through when the callback is absent', () => {
+    expect(new BeforeSend().applyLog(log, 'main')).toBe(log);
+  });
+
+  it.each<[string, (value: string) => Partial<LogsEvent>]>([
+    ['message', (message) => ({ message })],
+    ['error.message', (message) => ({ error: { message } })],
+    ['error.stack', (stack) => ({ error: { stack } })],
+    ['error.causes[].message', (message) => ({ error: { causes: [{ message }] } })],
+    ['error.causes[].stack', (stack) => ({ error: { causes: [{ stack }] } })],
+    ['http.url', (url) => ({ http: { url } })],
+    ['view.name', (name) => ({ view: { name } })],
+    ['view.url', (url) => ({ view: { url } })],
+    ['view.referrer', (referrer) => ({ view: { referrer } })],
+    ['execution_context.name', (name) => ({ execution_context: { name } })],
+  ])('applies a supported edit to %s', (_path, fields) => {
+    const event = { ...log, ...fields('original') };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      Object.assign(editable, fields('redacted'));
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({ ...log, ...fields('redacted') });
+  });
+
+  it.each(
+    Object.entries({
+      account: { id: 'account-id' },
+      application_id: 'application-id',
+      date: log.date,
+      ddtags: 'service:original',
+      execution_context: { id: 'execution-context-id', type: 'main-process' },
+      message: log.message,
+      service: 'original',
+      session: { id: 'session-id' },
+      session_id: 'session-id',
+      status: log.status,
+      user_action: { id: 'action-id' },
+      usr: { id: 'user-id' },
+      view: { id: 'view-id' },
+      ['__proto__']: 'original',
+      _dd: { format_version: 2 },
+      '_dd.format_version': 2,
+      'account.id': 'account-id',
+      application: { id: 'application-id' },
+      'application.id': 'application-id',
+      dd: { trace_id: 'trace-id' },
+      'dd.env': 'test',
+      'dd.service': 'original',
+      'dd.span_id': 'span-id',
+      'dd.trace_id': 'trace-id',
+      'dd.version': '1.0.0',
+      ddsource: 'electron',
+      error: { source_type: 'nodejs' },
+      'error.source_type': 'nodejs',
+      'execution_context.id': 'execution-context-id',
+      'execution_context.type': 'main-process',
+      http: { url: 'https://example.com', authorization: 'secret' },
+      logger: { name: 'original' },
+      'logger.name': 'original',
+      origin: 'electron',
+      'session.id': 'session-id',
+      source: 'electron',
+      span_id: 'span-id',
+      trace_id: 'trace-id',
+      'user_action.id': 'action-id',
+      'usr.anonymous_id': 'anonymous-id',
+      'usr.id': 'user-id',
+      version: '1.0.0',
+      'view.id': 'view-id',
+    })
+  )('ignores a numeric replacement or deletion of reserved field %s', (field, original) => {
+    const replaceField = new BeforeSend(undefined, (editable) => {
+      Object.defineProperty(editable, field, { value: 42, enumerable: true });
+      return true;
+    });
+    const deleteField = new BeforeSend(undefined, (editable) => {
+      delete editable[field];
+      return true;
+    });
+
+    expect(replaceField.applyLog({ ...log, [field]: original }, 'main')?.[field]).toEqual(original);
+    expect(deleteField.applyLog({ ...log, [field]: original }, 'main')?.[field]).toEqual(original);
+  });
+
+  it('scrubs custom attributes and supported nested fields while preserving their metadata', () => {
+    const event: LogsEvent = {
+      ...log,
+      view: { id: 'view-id', url: 'https://example.com?token=secret' },
+      error: { source_type: 'nodejs', causes: [{ message: 'secret', stack: 'secret stack' }] },
+      workspace: { region: 'us', token: 'secret' },
+    };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.view!.url = 'https://example.com';
+      editable.view!.id = 'replacement';
+      const error = editable.error as { source_type: string; causes: { message: string }[] };
+      error.causes[0].message = '';
+      error.source_type = 'browser';
+      editable.workspace = { region: 'us' };
+      editable.scrubbed = true;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({
+      ...log,
+      view: { id: 'view-id', url: 'https://example.com' },
+      error: { source_type: 'nodejs', causes: [{ message: '', stack: 'secret stack' }] },
+      workspace: { region: 'us' },
+      scrubbed: true,
+    });
+  });
+
+  it('deletes nested and literal dotted HTTP attributes while preserving SDK fields', () => {
+    const sdkFields = { url: 'https://example.com', method: 'GET', status_code: 200 };
+    const event: LogsEvent = {
+      ...log,
+      http: {
+        ...sdkFields,
+        authorization: 'nested-secret',
+        headers: { authorization: 'header-secret', accept: 'application/json' },
+      },
+      'http.authorization': 'dotted-secret',
+    };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      const http = editable.http as Record<string, unknown> & { headers: Record<string, string> };
+      delete http.authorization;
+      delete http.headers.authorization;
+      http.headers.accept = 'text/plain';
+      delete editable['http.authorization'];
+      delete http.url;
+      delete http.method;
+      delete http.status_code;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({
+      ...log,
+      http: { ...sdkFields, headers: { accept: 'application/json' } },
+    });
+  });
+
+  it.each([
+    ['account', { id: 'account-id', name: 'account-name' }],
+    [
+      'error',
+      {
+        causes: [{ message: 'cause message', source: 'source' }],
+        fingerprint: 'error-fingerprint',
+        handling: 'handled',
+        kind: 'TypeError',
+        message: 'error message',
+        source_type: 'nodejs',
+        stack: 'error stack',
+        wasm_modules: [{ url: 'https://example.com/app.wasm', build_id: 'module-build-id' }],
+      },
+    ],
+    ['execution_context', { id: 'execution-id', type: 'main-process', name: 'Main Process' }],
+    ['logger', { name: 'worker' }],
+    ['session', { id: 'session-id' }],
+    ['user_action', { id: ['action-id'] }],
+    ['usr', { id: 'user-id', anonymous_id: 'anonymous-id', name: 'user-name', email: 'user@example.com' }],
+    ['view', { id: 'view-id', name: 'view-name', url: 'https://example.com', referrer: 'https://example.org' }],
+  ] as const)('deletes a custom property inside %s and preserves its SDK fields', (field, sdkFields) => {
+    const event: LogsEvent = { ...log, [field]: { ...sdkFields, custom: { secret: 'token', label: 'keep' } } };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      const section = editable[field] as Record<string, unknown> & { custom: Record<string, string> };
+      delete section.custom.secret;
+      for (const key of Object.keys(sdkFields)) {
+        delete section[key];
+      }
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toEqual({
+      ...log,
+      [field]: { ...sdkFields, custom: { label: 'keep' } },
+    });
+  });
+
+  it('applies custom array item deletions while preserving membership and order', () => {
+    const event: LogsEvent = {
+      ...log,
+      usr: {
+        credentials: [
+          { label: 'replaced', token: 'first-token' },
+          { label: 'filtered', token: 'second-token' },
+          { label: 'retained', token: 'third-token' },
+        ],
+      },
+    };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      const usr = editable.usr!;
+      const credentials = usr.credentials as { label: string; token?: string }[];
+      credentials[0] = { label: 'replaced' };
+      const retained = credentials.filter(({ label }) => label !== 'filtered').reverse();
+      delete retained[0].token;
+      usr.credentials = retained;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toEqual({
+      ...log,
+      usr: {
+        credentials: [
+          { label: 'replaced', token: 'first-token' },
+          { label: 'filtered', token: 'second-token' },
+          { label: 'retained' },
+        ],
+      },
+    });
+  });
+
+  it.each(['reorders', 'filters'] as const)('keeps text on its original cause when the callback %s causes', (edit) => {
+    const first = { message: 'first message', stack: 'first stack', source: 'first source' };
+    const second = { message: 'second message', stack: 'second stack', source: 'second source' };
+    const event: LogsEvent = { ...log, error: { causes: [{ ...first }, { ...second }] } };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      const error = editable.error as { causes: (typeof first)[] };
+      error.causes[1].message = 'redacted message';
+      error.causes[1].stack = 'redacted stack';
+      error.causes[1].source = 'attempted source edit';
+      error.causes = edit === 'reorders' ? error.causes.reverse() : error.causes.slice(1);
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'main')).toEqual({
+      ...log,
+      error: { causes: [first, { ...second, message: 'redacted message', stack: 'redacted stack' }] },
+    });
+  });
+
+  it.each([
+    ['causes', { message: 'cause message', source: 'source' }],
+    ['wasm_modules', { url: 'https://example.com/app.wasm', build_id: 'module-build-id' }],
+  ] as const)('preserves custom properties in SDK-owned error.%s items', (field, sdkFields) => {
+    const item = { ...sdkFields, token: 'secret' };
+    const event: LogsEvent = { ...log, error: { [field]: [{ ...item }] } };
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      const error = editable.error as Record<string, { token?: string }[]>;
+      delete error[field][0].token;
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toEqual({ ...log, error: { [field]: [item] } });
+  });
+
+  it('keeps a renderer log with a non-string message when the callback leaves it as is', () => {
+    const event = { ...log, message: { details: 'legacy renderer payload' } } as unknown as LogsEvent;
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      if (typeof editable.message === 'string') editable.message = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog(event, 'renderer')).toBe(event);
+    expect(event.message).toEqual({ details: 'legacy renderer payload' });
+  });
+
+  it('drops the log only on an explicit false', () => {
+    expect(new BeforeSend(undefined, () => false).applyLog(log, 'main')).toBeUndefined();
+    expect(new BeforeSend(undefined, () => undefined as unknown as boolean).applyLog(log, 'main')).toBe(log);
+  });
+
+  it('reports a thrown callback error and keeps edits made before the throw', () => {
+    const error = new Error('callback failed');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      throw error;
+    });
+
+    expect(beforeSend.applyLog({ ...log }, 'renderer')).toMatchObject({ message: '[redacted]' });
+    expect(display.error).toHaveBeenCalledWith('beforeSendLog threw an error:', error);
+  });
+
+  it('keeps applying log edits after an unreadable attribute', () => {
+    const error = new Error('attribute unavailable');
+    const beforeSend = new BeforeSend(undefined, (editable) => {
+      editable.message = '[redacted]';
+      editable.broken = {
+        get value() {
+          throw error;
+        },
+      };
+      editable.token = '[redacted]';
+      return true;
+    });
+
+    expect(beforeSend.applyLog({ ...log, broken: 'original', token: 'secret' }, 'main')).toEqual({
+      ...log,
+      message: '[redacted]',
+      broken: 'original',
+      token: '[redacted]',
+    });
+    expect(display.error).toHaveBeenCalledWith('Failed to apply beforeSendLog edits:', error);
   });
 });

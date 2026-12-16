@@ -3,6 +3,7 @@ import { isIndexableObject, ONE_KIBI_BYTE, ONE_MEBI_BYTE } from '@datadog/js-cor
 import { DefaultPrivacyLevel } from '@datadog/browser-core';
 import { display } from './tools/display';
 import type { RumEvent } from './domain/rum/types';
+import type { LogEventFields } from './domain/logs';
 import type { TrackingConsent } from './domain/tracking-consent';
 import { isFiniteNumber, isOneOf, isValidString } from './tools/validation';
 
@@ -66,6 +67,25 @@ export interface BeforeSendContext {
  * ```
  */
 export type RumBeforeSend = (event: RumEvent, context: BeforeSendContext) => boolean;
+
+/**
+ * Synchronous callback for a fully assembled main-process or renderer log.
+ * Return `false` to discard the log. The SDK applies supported edits and ignores changes to reserved fields.
+ * Use `delete` to remove custom attributes. Check the type of `message` and `status` before using them as strings.
+ * If the callback throws, the SDK reports the error and keeps the log.
+ *
+ * @example
+ * ```ts
+ * beforeSendLog: (log) => {
+ *   delete log.access_token;
+ *   return log.message !== 'discard-me';
+ * }
+ * ```
+ */
+export type LogBeforeSend = (
+  event: Omit<LogEventFields, 'message' | 'status'> & Record<string, unknown>,
+  context: BeforeSendContext
+) => boolean;
 
 export interface InitConfiguration {
   site: string;
@@ -154,6 +174,15 @@ export interface InitConfiguration {
    */
   beforeSendRum?: RumBeforeSend;
   /**
+   * Synchronously edit supported fields or return `false` to discard a fully assembled main or renderer log.
+   *
+   * @example
+   * ```ts
+   * beforeSendLog: (log, { source }) => source !== 'main' || log.internal !== true
+   * ```
+   */
+  beforeSendLog?: LogBeforeSend;
+  /**
    * Hostnames allowed to send bridge events to the main process. Supports exact hostnames,
    * subdomain suffixes, single-wildcard globs, `'file://'` for local files, and `'*'` for all.
    * @example ['app.example.com', '*.staging.example.com', 'file://', '*']
@@ -184,6 +213,7 @@ export interface Configuration {
   defaultPrivacyLevel: DefaultPrivacyLevel;
   allowedRendererHosts: string[];
   beforeSendRum?: RumBeforeSend;
+  beforeSendLog?: LogBeforeSend;
 }
 
 /**
@@ -397,15 +427,18 @@ function validateAllowedRendererHosts(value: unknown): string[] | undefined {
   });
 }
 
-function validateBeforeSendRum(value: unknown): RumBeforeSend | undefined {
+function validateBeforeSend<T extends RumBeforeSend | LogBeforeSend>(
+  value: T | null | undefined,
+  key: keyof InitConfiguration
+): T | undefined {
   if (value === undefined || value === null) {
     return undefined;
   }
   if (typeof value !== 'function') {
-    display.error("Configuration error: 'beforeSendRum' must be a function");
+    display.error(`Configuration error: '${key}' must be a function`);
     return undefined;
   }
-  return value as RumBeforeSend;
+  return value;
 }
 
 export function buildConfiguration(initConfig: InitConfiguration): Configuration | undefined {
@@ -493,6 +526,7 @@ export function buildConfiguration(initConfig: InitConfiguration): Configuration
       DefaultPrivacyLevel.MASK
     ),
     allowedRendererHosts,
-    beforeSendRum: validateBeforeSendRum(initConfig.beforeSendRum),
+    beforeSendRum: validateBeforeSend(initConfig.beforeSendRum, 'beforeSendRum'),
+    beforeSendLog: validateBeforeSend(initConfig.beforeSendLog, 'beforeSendLog'),
   };
 }

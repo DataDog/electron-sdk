@@ -9,6 +9,7 @@ import {
   EventKind,
   EventManager,
   EventSource,
+  EventTrack,
   type RawRumEvent,
   type RawTelemetryEvent,
   type ServerEvent,
@@ -49,6 +50,15 @@ describe('MainAssembly', () => {
       format: EventFormat.TELEMETRY,
       data: RAW_TELEMETRY_DATA,
       ...overrides,
+    });
+  }
+
+  function notifyRawLog(message: string) {
+    eventManager.notify({
+      kind: EventKind.RAW,
+      format: EventFormat.LOGS,
+      startTime: 123 as TimeStamp,
+      data: { date: 123, message, status: 'info' },
     });
   }
 
@@ -163,6 +173,35 @@ describe('MainAssembly', () => {
     notifyRawRumEvent();
 
     expect(serverEvents).toHaveLength(0);
+  });
+
+  it('drops a main log before beforeSendLog when an enrichment hook discards it', () => {
+    hooks.registerLogs(() => DISCARDED);
+    const applyLog = vi.spyOn(beforeSend, 'applyLog');
+
+    notifyRawLog('not collected');
+
+    expect(serverEvents).toEqual([]);
+    expect(applyLog).not.toHaveBeenCalled();
+  });
+
+  it('emits only the main log kept by beforeSendLog after enrichment', () => {
+    hooks.registerLogs(() => ({ application_id: 'main-app' }));
+    const applyLog = vi
+      .spyOn(beforeSend, 'applyLog')
+      .mockImplementationOnce((log) => ({ ...log, message: 'redacted' }))
+      .mockReturnValueOnce(undefined);
+
+    notifyRawLog('keep');
+    notifyRawLog('discard');
+
+    expect(applyLog).toHaveBeenCalledWith(expect.objectContaining({ application_id: 'main-app' }), 'main');
+    expect(serverEvents).toHaveLength(1);
+    expect(serverEvents[0]).toMatchObject({
+      track: EventTrack.LOGS,
+      source: EventSource.MAIN,
+      data: { application_id: 'main-app', message: 'redacted' },
+    });
   });
 
   describe('TELEMETRY events', () => {
