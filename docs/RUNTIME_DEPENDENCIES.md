@@ -138,22 +138,9 @@ datadogEsbuildPlugin({ copyRuntimeDependencies: true });
 
 Use the plugin matching the application's bundler. The copier resolves dependencies from their
 declaring packages, including isolated pnpm layouts, and stages a nested `node_modules` tree with
-separate versions for each parent. It stages complete copies before refreshing output packages and
-fails the build if a required package cannot be resolved or copied. Both root packages keep their backups
-until all replacements succeed. A failed replacement restores the previous roots and removes newly added
-roots; if restoration itself fails, the affected backups are retained and reported in the error.
-Rebuilds remove abandoned staging directories before copying and discard retained recovery backups only
-after a complete runtime has been installed successfully.
-Read-only backup directories are made writable before removal.
-Copies targeting the same canonical output directory are queued within the build process, including
-across bundler entry points. A concurrent copy from another live process fails the build before any
-staging cleanup or replacement; rerun that build after the other copy finishes. Ownership claims
-from exited processes or an earlier copy in the same process are removed on the next build.
-Failure to remove a claim does not replace the copy result: a failed copy reports the cleanup error
-in `cleanupErrors` alongside its original cause, while a successful copy warns. A leftover claim from
-the same process does not block later copies, even if its removal still fails.
-If any output root points to its installed package, copying is skipped entirely to leave the installation
-and its dependency links intact.
+separate versions for each parent. The build fails if a required package cannot be resolved or copied.
+If the build output points to the installed SDK or tracer, copying is skipped to preserve the installation.
+Builds in separate processes must use separate output directories.
 
 Only `dependencies` are traversed; optional dependencies and application-provided peers are not staged.
 This fallback expects ordinary package files on disk; Yarn PnP archive installations are not covered.

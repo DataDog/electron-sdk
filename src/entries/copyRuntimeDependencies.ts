@@ -1,8 +1,8 @@
 import * as fs from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 
+const ABANDONED_COPY_AGE = 60 * 60 * 1000;
 // Vite, esbuild, webpack, and their CJS/ESM bundles must share the same output queue.
 const RUNTIME_COPIES = Symbol.for('@datadog/electron-sdk:runtimeCopies');
 const sharedCopies = globalThis as unknown as Record<symbol, Map<string, Promise<void>> | undefined>;
@@ -56,56 +56,6 @@ export async function copyRuntimeDependencies(outDir: string, resolveFrom: NodeR
 }
 
 async function copyRuntimePackages(modules: string, roots: Map<string, RuntimePackage>): Promise<void> {
-  // Register before inspecting other owners: simultaneous processes may both fail, but cannot both proceed.
-  const claim = join(modules, `.datadog-runtime-${process.pid}-${randomUUID()}.lock`);
-  await fs.writeFile(claim, '', { flag: 'wx' });
-  let copyError: unknown;
-  try {
-    await checkRuntimeCopyOwners(modules, claim);
-    await stageRuntimePackages(modules, roots);
-  } catch (error) {
-    copyError = error;
-    throw error;
-  } finally {
-    const cleanupError = await removeRuntimeClaim(claim);
-    if (cleanupError) {
-      if (copyError instanceof Error) Object.assign(copyError, { cleanupErrors: [cleanupError] });
-      else console.warn(cleanupError);
-    }
-  }
-}
-
-async function checkRuntimeCopyOwners(modules: string, claim: string): Promise<void> {
-  for (const entry of await fs.readdir(modules, { withFileTypes: true })) {
-    const owner = /^\.datadog-runtime-(\d+)-[a-f\d-]{36}\.lock$/.exec(entry.name);
-    if (!owner || entry.name === basename(claim)) continue;
-    // The output queue excludes another active copy in this process, so this claim survived an earlier cleanup.
-    if (Number(owner[1]) === process.pid) {
-      const cleanupError = await removeRuntimeClaim(join(modules, entry.name));
-      if (cleanupError) console.warn(cleanupError);
-      continue;
-    }
-    let active = true;
-    try {
-      process.kill(Number(owner[1]), 0);
-    } catch (error) {
-      active = (error as NodeJS.ErrnoException).code !== 'ESRCH';
-    }
-    if (active) throw new Error(`[datadog] Another process is copying runtime dependencies to '${modules}'`);
-    await fs.unlink(join(modules, entry.name));
-  }
-}
-
-async function removeRuntimeClaim(claim: string): Promise<Error | undefined> {
-  try {
-    await fs.unlink(claim);
-    return undefined;
-  } catch (cause) {
-    return Object.assign(new Error(`[datadog] Failed to remove runtime copy ownership claim '${claim}'`), { cause });
-  }
-}
-
-async function stageRuntimePackages(modules: string, roots: Map<string, RuntimePackage>): Promise<void> {
   const ancestors = new Map([...roots].map(([name, pkg]) => [name, pkg.directory]));
   await removeRuntimeDirectories(modules, /^\.datadog-runtime-[A-Za-z0-9]{6}$/);
   const staging = await fs.mkdtemp(join(modules, '.datadog-runtime-'));
@@ -205,6 +155,8 @@ async function removeRuntimeDirectories(directory: string, pattern: RegExp): Pro
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     if (!entry.isDirectory() || !pattern.test(entry.name)) continue;
     const path = join(directory, entry.name);
+    // Separate build processes have no shared queue. Leave recent staging and recovery trees alone.
+    if (Date.now() - (await fs.stat(path)).mtimeMs <= ABANDONED_COPY_AGE) continue;
     await makeDirectoriesWritable(path);
     await fs.rm(path, { recursive: true, force: true });
   }
@@ -232,6 +184,13 @@ async function replacePackages(names: string[], staging: string, modules: string
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+
+      if (replacement.backedUp) {
+        // Rename preserves the package mtime; cleanup must age the backup from when it was set aside.
+        const now = new Date(Date.now());
+        await fs.utimes(backup, now, now);
+      }
+
       await fs.rename(join(staging, name), destination);
       replacement.installed = true;
     } catch (cause) {

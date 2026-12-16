@@ -24,6 +24,9 @@ Unit and E2E testing strategy and infrastructure.
 ### Strategy
 
 - Mock network and disk access (fetch API, `node:fs`) to avoid real I/O in tests.
+- The copier's `copyRuntimeDependencies.spec.ts` uses temporary directories to verify real dependency
+  resolution, replacement, rollback, and cleanup. Only copy and rename operations are wrapped to inject failures or
+  control concurrent copies; all other filesystem operations and package resolution use Node.js directly.
 - Mocking direct collaborators to test a component's orchestration is fine.
 - Co-locate specs with source files (`src/**/*.spec.ts`).
 

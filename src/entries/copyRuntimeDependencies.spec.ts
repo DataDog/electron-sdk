@@ -1,870 +1,493 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import * as fs from 'node:fs/promises';
-import type { Stats } from 'node:fs';
-
-vi.mock('node:fs/promises', () => ({
-  access: vi.fn(),
-  chmod: vi.fn(),
-  cp: vi.fn(),
-  mkdir: vi.fn(),
-  mkdtemp: vi.fn(),
-  readFile: vi.fn(),
-  readdir: vi.fn(),
-  realpath: vi.fn(),
-  rename: vi.fn(),
-  rm: vi.fn(),
-  stat: vi.fn(),
-  unlink: vi.fn(),
-  writeFile: vi.fn(),
-}));
-vi.mock('node:module', () => ({ createRequire: vi.fn() }));
-
 import { copyRuntimeDependencies } from './copyRuntimeDependencies';
 
-const source = resolve('packages');
-const output = resolve('output');
-const staging = join(output, 'node_modules/.datadog-runtime-test');
-const tracerBackup = join(output, 'node_modules/.datadog-runtime-test-dd-trace-electron-previous');
-const tracer = join(source, 'tracer');
-const sdk = join(source, 'sdk');
-const plugin = join(sdk, 'dist/plugin.cjs');
-const manifests = new Map<
-  string,
-  { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
->();
-const resolutions = new Map<string, Record<string, string>>();
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return { ...actual, cp: vi.fn(actual.cp), rename: vi.fn(actual.rename) };
+});
+
+const ONE_HOUR = 60 * 60 * 1000;
+const roots = ['dd-trace-electron', '@datadog/electron-sdk'];
 
 describe('copyRuntimeDependencies', () => {
-  afterEach(() => vi.restoreAllMocks());
+  let temporary: string;
+  let installation: string;
+  let output: string;
+  let resolveFrom: NodeRequire;
+  let tracer: string;
+  let sdk: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetAllMocks();
-    manifests.clear();
-    resolutions.clear();
-    vi.mocked(fs.readdir).mockResolvedValue([]);
-    vi.mocked(fs.stat).mockResolvedValue({ mode: 0o755 } as Stats);
-    vi.mocked(fs.mkdtemp).mockResolvedValue(staging);
-    vi.mocked(fs.realpath).mockImplementation((file) => Promise.resolve(resolve(String(file))));
-    manifests.set(tracer, {});
-    manifests.set(sdk, { dependencies: { 'dd-trace-electron': '1' } });
-    resolutions.set(plugin, { 'dd-trace-electron': tracer, '@datadog/electron-sdk': sdk });
-    resolutions.set(join(sdk, 'package.json'), { 'dd-trace-electron': tracer });
-    vi.mocked(createRequire).mockImplementation((file) => {
-      const resolver = vi.fn() as unknown as NodeRequire;
-      resolver.resolve = vi.fn((request: string) => {
-        const name = request.replace(/\/package.json$/, '');
-        const directory = resolutions.get(String(file))?.[name];
-        if (!directory) throw new Error(`Cannot find '${request}' from '${String(file)}'`);
-        return join(directory, request.endsWith('/package.json') ? 'package.json' : 'index.js');
-      }) as unknown as NodeRequire['resolve'];
-      return resolver;
-    });
-    vi.mocked(fs.readFile).mockImplementation((file) => {
-      const manifest = manifests.get(dirname(file as string));
-      if (!manifest) return Promise.reject(new Error(`Missing manifest: ${file as string}`));
-      return Promise.resolve(JSON.stringify(manifest));
-    });
+
+    temporary = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'datadog-runtime-test-')));
+    installation = join(temporary, 'installation');
+    output = join(temporary, 'output');
+
+    tracer = await writePackage(installation, 'dd-trace-electron', 'new tracer', { child: '1' });
+    sdk = await writePackage(installation, '@datadog/electron-sdk', 'new SDK', { 'dd-trace-electron': '1' });
+
+    const child = await writePackage(join(temporary, 'store'), 'child', 'child');
+    const dependencies = join(installation, 'node_modules/dd-trace-electron/node_modules');
+    await fs.mkdir(dependencies, { recursive: true });
+    await fs.symlink(child, join(dependencies, 'child'), 'junction');
+
+    resolveFrom = createRequire(join(installation, 'plugin.cjs'));
   });
 
-  it.each(['same directory', 'symlinked directory'])('preserves the installed packages in the %s', async (layout) => {
-    const installedTracer = layout === 'same directory' ? join(output, 'node_modules/dd-trace-electron') : tracer;
-    const installedSdk = layout === 'same directory' ? join(output, 'node_modules/@datadog/electron-sdk') : sdk;
-    manifests.set(installedTracer, {});
-    manifests.set(installedSdk, {});
-    resolutions.set(plugin, { 'dd-trace-electron': installedTracer, '@datadog/electron-sdk': installedSdk });
-    vi.mocked(fs.realpath).mockImplementation((file) => {
-      if (file === join(output, 'node_modules/dd-trace-electron')) return Promise.resolve(installedTracer);
-      if (file === join(output, 'node_modules/@datadog/electron-sdk')) return Promise.resolve(installedSdk);
-      return Promise.resolve(resolve(String(file)));
-    });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.resetAllMocks();
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(fs.rm).not.toHaveBeenCalled();
-    expect(fs.cp).not.toHaveBeenCalled();
-    expect(fs.chmod).not.toHaveBeenCalled();
-  });
-
-  it('leaves an isolated installation untouched when only the SDK is a root dependency', async () => {
-    vi.mocked(fs.realpath).mockImplementation((file) => {
-      if (file === join(output, 'node_modules/dd-trace-electron')) {
-        return Promise.reject(Object.assign(new Error('Transitive dependency is not hoisted'), { code: 'ENOENT' }));
-      }
-      if (file === join(output, 'node_modules/@datadog/electron-sdk')) return Promise.resolve(sdk);
-      return Promise.resolve(resolve(String(file)));
-    });
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(fs.mkdir).not.toHaveBeenCalled();
-    expect(fs.mkdtemp).not.toHaveBeenCalled();
-    expect(fs.cp).not.toHaveBeenCalled();
-    expect(fs.rename).not.toHaveBeenCalled();
-    expect(fs.rm).not.toHaveBeenCalled();
-  });
-
-  it('resolves each dependency from its parent and stages a self-contained nested tree', async () => {
-    const child = join(source, 'child');
-    manifests.set(tracer, { dependencies: { child: '1' } });
-    manifests.set(child, {});
-    resolutions.set(join(tracer, 'package.json'), { child });
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(fs.cp).toHaveBeenCalledWith(child, join(staging, 'dd-trace-electron/node_modules/child'), expect.anything());
-    const options = vi.mocked(fs.cp).mock.calls[0][2]!;
-    expect(options.recursive).toBe(true);
-    expect(options.dereference).toBe(true);
-    expect(options.filter!(join(tracer, 'node_modules'), '')).toBe(false);
-    expect(options.filter!(join(tracer, 'vendor/node_modules'), '')).toBe(true);
-    expect(fs.cp).toHaveBeenCalledTimes(3);
-  });
-
-  it('preserves distinct versions of a dependency required by different parents', async () => {
-    const sharedV1 = join(source, 'shared-v1');
-    const sharedV2 = join(source, 'shared-v2');
-    manifests.set(tracer, { dependencies: { shared: '1' } });
-    manifests.set(sdk, { dependencies: { shared: '2' } });
-    manifests.set(sharedV1, {});
-    manifests.set(sharedV2, {});
-    resolutions.set(join(tracer, 'package.json'), { shared: sharedV1 });
-    resolutions.set(join(sdk, 'package.json'), { shared: sharedV2 });
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(fs.cp).toHaveBeenCalledWith(
-      sharedV1,
-      join(staging, 'dd-trace-electron/node_modules/shared'),
-      expect.anything()
-    );
-    expect(fs.cp).toHaveBeenCalledWith(
-      sharedV2,
-      join(staging, '@datadog/electron-sdk/node_modules/shared'),
-      expect.anything()
-    );
-  });
-
-  it('makes copied read-only directories writable without changing source permissions', async () => {
-    const destination = join(staging, 'dd-trace-electron');
-    const entries = [
-      { parentPath: destination, name: 'vendor', isDirectory: () => true },
-      { parentPath: destination, name: 'index.js', isDirectory: () => false },
-    ] as unknown as Awaited<ReturnType<typeof fs.readdir>>;
-    vi.mocked(fs.readdir).mockImplementation((directory) => Promise.resolve(directory === destination ? entries : []));
-    vi.mocked(fs.stat)
-      .mockResolvedValueOnce({ mode: 0o555 } as Stats)
-      .mockResolvedValueOnce({ mode: 0o555 } as Stats);
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(vi.mocked(fs.chmod).mock.calls).toEqual([
-      [destination, 0o755],
-      [join(destination, 'vendor'), 0o755],
-    ]);
-  });
-
-  it.each([true, false])(
-    'cleans interrupted copies and keeps recovery backups until a successful rebuild (success: %s)',
-    async (success) => {
-      const modules = join(output, 'node_modules');
-      const tracerDestination = join(modules, 'dd-trace-electron');
-      const sdkDestination = join(modules, '@datadog/electron-sdk');
-      const abandoned = join(modules, '.datadog-runtime-Abc123');
-      const previousTracerBackup = join(modules, '.datadog-runtime-Def456-dd-trace-electron-previous');
-      const previousSdkBackup = join(modules, '@datadog/.datadog-runtime-Def456-electron-sdk-previous');
-      const unrelated = join(modules, 'application-dependency');
-      const directories = new Map([
-        [tracerDestination, 'old tracer'],
-        [sdkDestination, 'old SDK'],
-        [join(staging, 'dd-trace-electron'), 'new tracer'],
-        [join(staging, '@datadog/electron-sdk'), 'new SDK'],
-        [abandoned, 'interrupted staging'],
-        [previousTracerBackup, 'recovery tracer'],
-        [previousSdkBackup, 'recovery SDK'],
-        [unrelated, 'application dependency'],
-      ]);
-      mockDirectories(directories, () => undefined);
-      const readOnlyChild = join(abandoned, 'vendor');
-      directories.set(readOnlyChild, 'read-only package content');
-      const modes = new Map([
-        [abandoned, 0o555],
-        [readOnlyChild, 0o555],
-      ]);
-      vi.mocked(fs.stat).mockImplementation((directory) =>
-        Promise.resolve({ mode: modes.get(String(directory)) ?? 0o755 } as Stats)
-      );
-      vi.mocked(fs.chmod).mockImplementation((directory, mode) => {
-        modes.set(String(directory), Number(mode));
-        return Promise.resolve();
-      });
-      const removeDirectory = vi.mocked(fs.rm).getMockImplementation()!;
-      vi.mocked(fs.rm).mockImplementation((directory, options) => {
-        if (directory === abandoned && [...modes.values()].some((mode) => (mode & 0o200) === 0)) {
-          return Promise.reject(Object.assign(new Error('Read-only staging tree'), { code: 'EACCES' }));
-        }
-        return removeDirectory(directory, options);
-      });
-      vi.mocked(fs.readdir).mockImplementation((directory) =>
-        Promise.resolve(
-          [...directories.keys()]
-            .filter((entry) => dirname(entry) === directory)
-            .map((entry) => ({
-              parentPath: directory,
-              name: basename(entry),
-              isDirectory: () => true,
-            })) as unknown as Awaited<ReturnType<typeof fs.readdir>>
-        )
-      );
-      if (!success) vi.mocked(fs.cp).mockRejectedValueOnce(new Error('Copy failed'));
-
-      const copying = copyRuntimeDependencies(output, createRequire(plugin));
-      if (success) await copying;
-      else await expect(copying).rejects.toThrow('Failed to copy runtime package');
-
-      expect(vi.mocked(fs.chmod).mock.calls).toEqual([
-        [abandoned, 0o755],
-        [readOnlyChild, 0o755],
-      ]);
-      const removal = vi.mocked(fs.rm).mock.calls.findIndex(([directory]) => directory === abandoned);
-      expect(vi.mocked(fs.chmod).mock.invocationCallOrder[1]).toBeLessThan(
-        vi.mocked(fs.rm).mock.invocationCallOrder[removal]
-      );
-
-      const expected = new Map([
-        [tracerDestination, success ? 'new tracer' : 'old tracer'],
-        [sdkDestination, success ? 'new SDK' : 'old SDK'],
-        [unrelated, 'application dependency'],
-      ]);
-      if (!success) {
-        expected.set(previousTracerBackup, 'recovery tracer');
-        expected.set(previousSdkBackup, 'recovery SDK');
-      }
-      expect([...directories].sort()).toEqual([...expected].sort());
+    // Failed assertions may leave the read-only fixtures in place.
+    const entries = await fs.readdir(temporary, { recursive: true, withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) await fs.chmod(join(entry.parentPath, entry.name), 0o755);
     }
-  );
 
-  it.each([true, false])(
-    'serializes output aliases without blocking other outputs (first copy succeeds: %s)',
-    async (success) => {
-      const alias = resolve('output-alias');
-      const other = resolve('other-output');
-      vi.mocked(fs.realpath).mockImplementation((file) =>
-        Promise.resolve(file === join(alias, 'node_modules') ? join(output, 'node_modules') : resolve(String(file)))
-      );
-      let release!: () => void;
-      let started!: () => void;
-      const blocked = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const copyingStarted = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      const cause = new Error('First copy failed');
-      vi.mocked(fs.cp).mockImplementationOnce(async () => {
-        started();
-        await blocked;
-        if (!success) throw cause;
-      });
-
-      const first = copyRuntimeDependencies(output, createRequire(plugin)).catch((error: unknown) => error);
-      await copyingStarted;
-      const second = copyRuntimeDependencies(alias, createRequire(plugin));
-      try {
-        await copyRuntimeDependencies(other, createRequire(plugin));
-        // The unrelated output completes while the first copy is blocked; its alias must still be waiting.
-        expect(fs.cp).toHaveBeenCalledTimes(3);
-      } finally {
-        release();
-        await second;
-      }
-      const result = await first;
-      if (success) expect(result).toBeUndefined();
-      else expect(result).toHaveProperty('cause', cause);
-      expect(fs.cp).toHaveBeenCalledTimes(success ? 6 : 5);
-    }
-  );
-
-  it.each(['running', 'permission denied'])(
-    'leaves another process staging untouched when its owner is %s',
-    async (state) => {
-      const owner = process.pid + 1;
-      const claim = join(output, `node_modules/.datadog-runtime-${owner}-00000000-0000-0000-0000-000000000000.lock`);
-      vi.mocked(fs.readdir).mockResolvedValue([
-        { name: basename(claim), isDirectory: () => false },
-      ] as unknown as Awaited<ReturnType<typeof fs.readdir>>);
-      vi.spyOn(process, 'kill').mockImplementation(() => {
-        if (state === 'permission denied') throw Object.assign(new Error('Not permitted'), { code: 'EPERM' });
-        return true;
-      });
-
-      await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toThrow(
-        'Another process is copying runtime dependencies'
-      );
-
-      expect(fs.mkdtemp).not.toHaveBeenCalled();
-      expect(fs.cp).not.toHaveBeenCalled();
-      expect(fs.rm).not.toHaveBeenCalled();
-      expect(fs.unlink).not.toHaveBeenCalledWith(claim);
-    }
-  );
-
-  it('keeps a queued successor when a third copy starts after the first settles', async () => {
-    let releaseFirst!: () => void;
-    let releaseSecond!: () => void;
-    let firstStarted!: () => void;
-    let secondStarted!: () => void;
-    const firstBlocked = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    const secondBlocked = new Promise<void>((resolve) => {
-      releaseSecond = resolve;
-    });
-    const firstCopying = new Promise<void>((resolve) => {
-      firstStarted = resolve;
-    });
-    const secondCopying = new Promise<void>((resolve) => {
-      secondStarted = resolve;
-    });
-    // Independent outputs have separate staging paths and serve as an async barrier.
-    vi.mocked(fs.mkdtemp).mockImplementation((prefix) => Promise.resolve(String(prefix) + 'Abc123'));
-    const queuedStaging = join(output, 'node_modules/.datadog-runtime-Abc123/dd-trace-electron');
-    let copies = 0;
-    vi.mocked(fs.cp).mockImplementation(async (_source, destination) => {
-      if (destination !== queuedStaging) return;
-      copies++;
-      if (copies === 1) {
-        firstStarted();
-        await firstBlocked;
-      }
-      if (copies === 2) {
-        secondStarted();
-        await secondBlocked;
-      }
-    });
-
-    const first = copyRuntimeDependencies(output, createRequire(plugin));
-    await firstCopying;
-    const second = copyRuntimeDependencies(output, createRequire(plugin));
-    let third: Promise<void> | undefined;
-    try {
-      await copyRuntimeDependencies(resolve('other-output'), createRequire(plugin));
-      releaseFirst();
-      await first;
-      await secondCopying;
-      third = copyRuntimeDependencies(output, createRequire(plugin));
-      await copyRuntimeDependencies(resolve('other-output'), createRequire(plugin));
-
-      expect(copies).toBe(2);
-    } finally {
-      releaseFirst();
-      releaseSecond();
-      await Promise.all([first, second, third]);
-    }
-    expect(copies).toBe(3);
+    await fs.rm(temporary, { recursive: true, force: true });
   });
 
-  it.each([true, false])(
-    'preserves the copy result and rebuilds after failed claim cleanup (copy succeeds: %s)',
-    async (success) => {
-      const modules = join(output, 'node_modules');
-      const claims = new Set<string>();
-      const cleanupError = Object.assign(new Error('Claim is busy'), { code: 'EACCES' });
-      const copyError = new Error('Copy failed');
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      const kill = vi.spyOn(process, 'kill');
-      vi.mocked(fs.writeFile).mockImplementation((file) => {
-        claims.add(file as string);
-        return Promise.resolve();
-      });
-      vi.mocked(fs.unlink).mockImplementation((file) => {
-        claims.delete(String(file));
-        return Promise.resolve();
-      });
-      vi.mocked(fs.unlink).mockRejectedValueOnce(cleanupError);
-      vi.mocked(fs.readdir).mockImplementation(
-        (directory) =>
-          Promise.resolve(
-            directory === modules
-              ? [...claims].map((claim) => ({ name: basename(claim), isDirectory: () => false }))
-              : []
-          ) as unknown as ReturnType<typeof fs.readdir>
-      );
-      if (!success) vi.mocked(fs.cp).mockRejectedValueOnce(copyError);
-
-      const result = await copyRuntimeDependencies(output, createRequire(plugin)).catch((error: unknown) => error);
-
-      const previousClaim = [...claims][0];
-      expect(previousClaim).toBeDefined();
-      if (success) {
-        expect(result).toBeUndefined();
-        expect(warn).toHaveBeenCalledWith(expect.objectContaining({ cause: cleanupError }));
-      } else {
-        expect(result).toHaveProperty('cause', copyError);
-        expect(result).toHaveProperty('cleanupErrors.0.cause', cleanupError);
-        expect(result).toHaveProperty('cleanupErrors.0.message', expect.stringContaining(previousClaim));
-        expect(warn).not.toHaveBeenCalled();
-      }
-
-      await copyRuntimeDependencies(output, createRequire(plugin));
-
-      expect(claims.size).toBe(0);
-      expect(fs.unlink).toHaveBeenCalledWith(previousClaim);
-      expect(kill).not.toHaveBeenCalled();
-      expect(fs.cp).toHaveBeenCalledTimes(success ? 4 : 3);
+  it.each(['same directory', 'symlinked directory'])('preserves the installation in the %s', async (layout) => {
+    const destination = layout === 'same directory' ? installation : output;
+    if (layout === 'symlinked directory') {
+      await fs.mkdir(output);
+      await fs.symlink(join(installation, 'node_modules'), join(output, 'node_modules'), 'junction');
     }
-  );
 
-  it('rebuilds even when an abandoned claim from this process still cannot be removed', async () => {
-    const claim = join(
-      output,
-      `node_modules/.datadog-runtime-${process.pid}-00000000-0000-0000-0000-000000000000.lock`
-    );
-    const cause = new Error('Abandoned claim is busy');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const kill = vi.spyOn(process, 'kill');
-    vi.mocked(fs.readdir).mockResolvedValue([{ name: basename(claim), isDirectory: () => false }] as unknown as Awaited<
-      ReturnType<typeof fs.readdir>
-    >);
-    vi.mocked(fs.unlink).mockImplementation((file) => (file === claim ? Promise.reject(cause) : Promise.resolve()));
+    const before = await fs.readdir(installation, { recursive: true });
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
+    await copyRuntimeDependencies(destination, resolveFrom);
 
-    expect(fs.cp).toHaveBeenCalledTimes(2);
-    expect(kill).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ cause }));
-    expect(warn.mock.calls[0][0]).toHaveProperty('message', expect.stringContaining(claim));
+    expect(await fs.readdir(installation, { recursive: true })).toEqual(before);
+    expect((await fs.lstat(join(tracer, 'node_modules/child'))).isSymbolicLink()).toBe(true);
+    expect(createRequire(join(installation, 'main.cjs'))('dd-trace-electron')).toBe('new tracer');
   });
 
-  it('ignores its own claim and removes it when copying finishes', async () => {
-    vi.mocked(fs.readdir).mockImplementation(() =>
-      Promise.resolve(
-        vi.mocked(fs.writeFile).mock.calls.map(([file]) => ({
-          name: basename(file as string),
-          isDirectory: () => false,
-        })) as unknown as Awaited<ReturnType<typeof fs.readdir>>
-      )
-    );
-    const kill = vi.spyOn(process, 'kill');
+  it('preserves an installation where only the SDK is a root dependency', async () => {
+    await fs.rm(tracer, { recursive: true });
+    await writePackage(sdk, 'dd-trace-electron', 'nested tracer');
+    const pluginRequire = createRequire(join(sdk, 'dist/plugin.cjs'));
+    const before = await fs.readdir(installation, { recursive: true });
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
+    await copyRuntimeDependencies(installation, pluginRequire);
 
-    expect(fs.cp).toHaveBeenCalledTimes(2);
-    expect(kill).not.toHaveBeenCalled();
-    expect(fs.unlink).toHaveBeenCalledTimes(1);
-    expect(fs.unlink).toHaveBeenCalledWith(vi.mocked(fs.writeFile).mock.calls[0][0]);
+    expect(await fs.readdir(installation, { recursive: true })).toEqual(before);
+    expect(pluginRequire('dd-trace-electron')).toBe('nested tracer');
+    await expect(fs.stat(tracer)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('removes a claim left by an exited process before rebuilding', async () => {
-    const owner = process.pid + 1;
-    const claim = join(output, `node_modules/.datadog-runtime-${owner}-00000000-0000-0000-0000-000000000000.lock`);
-    vi.mocked(fs.readdir).mockResolvedValue([{ name: basename(claim), isDirectory: () => false }] as unknown as Awaited<
-      ReturnType<typeof fs.readdir>
-    >);
-    vi.spyOn(process, 'kill').mockImplementation(() => {
-      throw Object.assign(new Error('No process'), { code: 'ESRCH' });
-    });
+  it('preserves distinct versions resolved from different parents', async () => {
+    await writePackage(installation, 'dd-trace-electron', 'new tracer', { shared: '1' });
+    await writePackage(installation, '@datadog/electron-sdk', 'new SDK', { shared: '2' });
+    await writePackage(tracer, 'shared', 'version 1');
+    await writePackage(sdk, 'shared', 'version 2');
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
+    await copyRuntimeDependencies(output, resolveFrom);
 
-    expect(fs.unlink).toHaveBeenCalledWith(claim);
-    expect(fs.cp).toHaveBeenCalledTimes(2);
+    const tracerRequire = createRequire(join(output, 'node_modules/dd-trace-electron/package.json'));
+    const sdkRequire = createRequire(join(output, 'node_modules/@datadog/electron-sdk/package.json'));
+    expect(tracerRequire('shared')).toBe('version 1');
+    expect(sdkRequire('shared')).toBe('version 2');
   });
 
-  it('reuses the same ancestor package to terminate a dependency cycle', async () => {
-    const child = join(source, 'child');
-    manifests.set(tracer, { dependencies: { child: '1' } });
-    manifests.set(child, { dependencies: { 'dd-trace-electron': '1' } });
-    resolutions.set(join(tracer, 'package.json'), { child });
-    resolutions.set(join(child, 'package.json'), { 'dd-trace-electron': tracer });
+  it('terminates dependency cycles by reusing the matching ancestor', async () => {
+    await writePackage(installation, 'dd-trace-electron', 'new tracer', { 'cycle-child': '1' });
+    await writePackage(tracer, 'cycle-child', 'child', { 'dd-trace-electron': '1' });
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
+    await copyRuntimeDependencies(output, resolveFrom);
 
-    expect(fs.cp).toHaveBeenCalledTimes(3);
+    const runtime = createRequire(join(output, 'main.cjs'));
+    const tracerRequire = createRequire(runtime.resolve('dd-trace-electron'));
+    const childRequire = createRequire(tracerRequire.resolve('cycle-child'));
+    expect(childRequire.resolve('dd-trace-electron')).toBe(runtime.resolve('dd-trace-electron'));
+    expect(childRequire('dd-trace-electron')).toBe('new tracer');
   });
 
   it('walks up from the entry when exports hide the manifest', async () => {
-    const rootResolve = createRequire(plugin);
-    const resolveRequest = rootResolve.resolve;
-    rootResolve.resolve = vi.fn((request: string) => {
-      if (request === 'dd-trace-electron/package.json') throw new Error('Not exported');
-      if (request === 'dd-trace-electron') return join(tracer, 'dist/index.cjs');
-      return resolveRequest(request);
-    }) as unknown as NodeRequire['resolve'];
-    vi.mocked(fs.access).mockImplementation((file) => {
-      return manifests.has(dirname(file as string)) ? Promise.resolve() : Promise.reject(new Error('Missing manifest'));
-    });
+    await fs.mkdir(join(tracer, 'dist'));
+    await fs.rename(join(tracer, 'index.js'), join(tracer, 'dist/index.js'));
+    await fs.writeFile(join(tracer, 'package.json'), JSON.stringify({ exports: { '.': './dist/index.js' } }));
 
-    await copyRuntimeDependencies(output, rootResolve);
+    await copyRuntimeDependencies(output, resolveFrom);
 
-    expect(fs.cp).toHaveBeenCalledWith(tracer, join(staging, 'dd-trace-electron'), expect.anything());
+    const runtime = createRequire(join(output, 'main.cjs'));
+    expect(runtime('dd-trace-electron')).toBe('new tracer');
   });
 
-  it('rejects an entry with no package manifest in its ancestors', async () => {
-    const rootResolve = createRequire(plugin);
-    rootResolve.resolve = vi.fn((request: string) => {
-      if (request.endsWith('/package.json')) throw new Error('Not exported');
-      return join(tracer, 'index.cjs');
-    }) as unknown as NodeRequire['resolve'];
-    vi.mocked(fs.access).mockRejectedValue(new Error('No manifest'));
+  it('rejects an entry with no manifest in its ancestors', async () => {
+    await fs.unlink(join(tracer, 'package.json'));
 
-    await expect(copyRuntimeDependencies(output, rootResolve)).rejects.toHaveProperty(
+    await expect(copyRuntimeDependencies(output, resolveFrom)).rejects.toHaveProperty(
       'cause.message',
       "Cannot find package.json for 'dd-trace-electron'"
     );
+
+    await expect(fs.stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('refreshes owned directories on rebuild', async () => {
-    await copyRuntimeDependencies(output, createRequire(plugin));
-    await copyRuntimeDependencies(output, createRequire(plugin));
+  it('refreshes package contents and removes obsolete files on rebuild', async () => {
+    await copyRuntimeDependencies(output, resolveFrom);
+    await fs.writeFile(join(output, 'node_modules/dd-trace-electron/obsolete'), 'old content');
+    await writePackage(installation, 'dd-trace-electron', 'updated tracer');
 
-    expect(fs.rm).toHaveBeenNthCalledWith(4, tracerBackup, {
-      recursive: true,
-      force: true,
+    await copyRuntimeDependencies(output, resolveFrom);
+
+    const runtime = createRequire(join(output, 'main.cjs'));
+    expect(runtime('dd-trace-electron')).toBe('updated tracer');
+    await expect(fs.stat(join(output, 'node_modules/dd-trace-electron/obsolete'))).rejects.toMatchObject({
+      code: 'ENOENT',
     });
-    expect(fs.rename).toHaveBeenCalledWith(
-      join(staging, 'dd-trace-electron'),
-      join(output, 'node_modules/dd-trace-electron')
-    );
-    expect(fs.cp).toHaveBeenCalledTimes(4);
+    await expectNoTemporaryDirectories(output);
   });
 
-  it('keeps optional dependencies excluded', async () => {
-    manifests.set(tracer, { optionalDependencies: { absent: '1' } });
-    await copyRuntimeDependencies(output, createRequire(plugin));
-    expect(fs.cp).toHaveBeenCalledTimes(2);
-  });
+  it('excludes installed optional dependencies', async () => {
+    await fs.writeFile(join(tracer, 'package.json'), JSON.stringify({ optionalDependencies: { optional: '1' } }));
+    await writePackage(tracer, 'optional', 'optional dependency');
 
-  it('rejects a missing transitive dependency with its original cause', async () => {
-    manifests.set(tracer, { dependencies: { absent: '1' } });
-    const copying = copyRuntimeDependencies(output, createRequire(plugin));
-    await expect(copying).rejects.toThrow("[datadog] Failed to resolve runtime package 'absent'");
-    await expect(copying).rejects.toHaveProperty('cause.message', expect.stringContaining("Cannot find 'absent'"));
-  });
+    await copyRuntimeDependencies(output, resolveFrom);
 
-  it('rejects a failed copy with its original cause', async () => {
-    const cause = new Error('Disk full');
-    vi.mocked(fs.cp).mockRejectedValueOnce(cause);
-    const copying = copyRuntimeDependencies(output, createRequire(plugin));
-    await expect(copying).rejects.toThrow("Failed to copy runtime package 'dd-trace-electron'");
-    await expect(copying).rejects.toHaveProperty('cause', cause);
-    expect(fs.rename).not.toHaveBeenCalled();
-    expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
-  });
-
-  it('leaves all existing output intact when a later package cannot be staged', async () => {
-    vi.mocked(fs.cp).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Disk full'));
-
-    await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toThrow(
-      "Failed to copy runtime package '@datadog/electron-sdk'"
-    );
-
-    expect(fs.rename).not.toHaveBeenCalled();
-    expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
-  });
-
-  it('copies into an output directory without existing packages', async () => {
-    let created = false;
-    vi.mocked(fs.mkdir).mockImplementation(() => {
-      created = true;
-      return Promise.resolve(undefined);
+    expect(createRequire(join(output, 'main.cjs'))('dd-trace-electron')).toBe('new tracer');
+    await expect(fs.stat(join(output, 'node_modules/dd-trace-electron/node_modules/optional'))).rejects.toMatchObject({
+      code: 'ENOENT',
     });
-    vi.mocked(fs.realpath).mockImplementation((file) => {
-      const directory = resolve(String(file));
-      return directory.startsWith(output) && !created
-        ? Promise.reject(Object.assign(new Error('Missing output'), { code: 'ENOENT' }))
-        : Promise.resolve(directory);
-    });
-    vi.mocked(fs.rename).mockImplementation((from) => {
-      return String(from).startsWith(staging + sep)
-        ? Promise.resolve()
-        : Promise.reject(Object.assign(new Error('No previous output'), { code: 'ENOENT' }));
-    });
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect(fs.rename).toHaveBeenCalledTimes(4);
-    expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
   });
 
-  it('rejects an inaccessible destination without changing it', async () => {
-    const cause = Object.assign(new Error('Permission denied'), { code: 'EACCES' });
-    vi.mocked(fs.realpath).mockImplementation((file) => {
-      const directory = resolve(String(file));
-      return directory.startsWith(output) ? Promise.reject(cause) : Promise.resolve(directory);
-    });
+  it.skipIf(process.platform === 'win32')(
+    'makes copied directories writable without changing source permissions',
+    async () => {
+      const vendor = join(tracer, 'vendor');
+      await fs.mkdir(vendor);
+      await fs.writeFile(join(vendor, 'asset'), 'asset contents');
+      await fs.chmod(vendor, 0o555);
+      await fs.chmod(tracer, 0o555);
 
-    await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toBe(cause);
+      await copyRuntimeDependencies(output, resolveFrom);
 
-    expect(fs.rm).not.toHaveBeenCalled();
-    expect(fs.cp).not.toHaveBeenCalled();
-  });
-
-  it('restores the previous package when moving its replacement fails', async () => {
-    const cause = new Error('Rename failed');
-    const destination = join(output, 'node_modules/dd-trace-electron');
-    const staged = join(staging, 'dd-trace-electron');
-    const directories = new Map([
-      [destination, 'previous contents'],
-      [staged, 'replacement contents'],
-    ]);
-    vi.mocked(fs.rename).mockImplementation((from, to) => {
-      if (from === staged) return Promise.reject(cause);
-      directories.set(String(to), directories.get(String(from))!);
-      directories.delete(String(from));
-      return Promise.resolve();
-    });
-    vi.mocked(fs.rm).mockImplementation((directory) => {
-      for (const path of directories.keys()) {
-        if (path === directory || path.startsWith(String(directory) + sep)) directories.delete(path);
+      for (const suffix of ['', 'vendor']) {
+        expect((await fs.stat(join(tracer, suffix))).mode & 0o200).toBe(0);
+        expect((await fs.stat(join(output, 'node_modules/dd-trace-electron', suffix))).mode & 0o200).toBe(0o200);
       }
-      return Promise.resolve();
-    });
-
-    const copying = copyRuntimeDependencies(output, createRequire(plugin));
-    await expect(copying).rejects.toThrow("Failed to replace runtime package 'dd-trace-electron'");
-    await expect(copying).rejects.toHaveProperty('cause', cause);
-
-    expect([...directories]).toEqual([[destination, 'previous contents']]);
-    expect(fs.rm).toHaveBeenLastCalledWith(staging, { recursive: true, force: true });
-  });
-
-  it('leaves the previous package alone if moving it aside fails', async () => {
-    const cause = Object.assign(new Error('Package is busy'), { code: 'EACCES' });
-    vi.mocked(fs.rename).mockRejectedValueOnce(cause);
-
-    await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toHaveProperty('cause', cause);
-
-    expect(vi.mocked(fs.rename).mock.calls).toEqual([[join(output, 'node_modules/dd-trace-electron'), tracerBackup]]);
-    expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
-  });
-
-  it.each([true, false])(
-    'rolls back both roots when installing the SDK fails (previous output: %s)',
-    async (hasPreviousOutput) => {
-      const cause = new Error('SDK replacement failed');
-      const tracerDestination = join(output, 'node_modules/dd-trace-electron');
-      const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
-      const stagedSdk = join(staging, '@datadog/electron-sdk');
-      const previous = hasPreviousOutput
-        ? ([
-            [tracerDestination, 'previous tracer'],
-            [sdkDestination, 'previous SDK'],
-          ] as const)
-        : [];
-      const directories = new Map<string, string>([
-        ...previous,
-        [join(staging, 'dd-trace-electron'), 'new tracer'],
-        [stagedSdk, 'new SDK'],
-      ]);
-      mockDirectories(directories, (from) => (from === stagedSdk ? cause : undefined));
-
-      await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toHaveProperty('cause', cause);
-
-      expect([...directories].sort()).toEqual([...previous].sort());
+      expect(await fs.readFile(join(output, 'node_modules/dd-trace-electron/vendor/asset'), 'utf8')).toBe(
+        'asset contents'
+      );
     }
   );
 
-  it('restores the tracer if moving the previous SDK aside fails', async () => {
-    const cause = new Error('SDK is busy');
-    const tracerDestination = join(output, 'node_modules/dd-trace-electron');
-    const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
-    const previous = [
-      [tracerDestination, 'previous tracer'],
-      [sdkDestination, 'previous SDK'],
-    ] as const;
-    const directories = new Map<string, string>([
-      ...previous,
-      [join(staging, 'dd-trace-electron'), 'new tracer'],
-      [join(staging, '@datadog/electron-sdk'), 'new SDK'],
-    ]);
-    mockDirectories(directories, (from) => (from === sdkDestination ? cause : undefined));
+  it.each(roots)('leaves both previous roots intact when copying %s fails', async (name) => {
+    await writePackage(output, roots[0], 'previous tracer');
+    await writePackage(output, roots[1], 'previous SDK');
 
-    await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toHaveProperty('cause', cause);
+    const { cp } = await vi.importActual<typeof fs>('node:fs/promises');
+    const cause = new Error('Disk full');
+    const source = name === roots[0] ? tracer : sdk;
+    vi.mocked(fs.cp).mockImplementation((from, to, options) => {
+      if (from === source) return Promise.reject(cause);
+      return cp(from, to, options);
+    });
 
-    expect([...directories].sort()).toEqual([...previous].sort());
+    const copying = copyRuntimeDependencies(output, resolveFrom);
+    await expect(copying).rejects.toThrow(`Failed to copy runtime package '${name}'`);
+    await expect(copying).rejects.toHaveProperty('cause', cause);
+
+    const runtime = createRequire(join(output, 'main.cjs'));
+    expect(runtime(roots[0])).toBe('previous tracer');
+    expect(runtime(roots[1])).toBe('previous SDK');
+    await expectNoTemporaryDirectories(output);
   });
 
-  it('continues restoring the tracer if restoring the SDK fails', async () => {
+  it('rejects an unusable destination without changing it', async () => {
+    await fs.mkdir(output);
+    await fs.writeFile(join(output, 'node_modules'), 'application file');
+
+    await expect(copyRuntimeDependencies(output, resolveFrom)).rejects.toThrow();
+
+    expect(await fs.readFile(join(output, 'node_modules'), 'utf8')).toBe('application file');
+    expect(await fs.readdir(output)).toEqual(['node_modules']);
+  });
+
+  it('rejects a missing runtime root before creating output', async () => {
+    await fs.rm(sdk, { recursive: true });
+
+    await expect(copyRuntimeDependencies(output, resolveFrom)).rejects.toThrow(
+      "Failed to resolve runtime package '@datadog/electron-sdk'"
+    );
+
+    await expect(fs.stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('dates retained backups from when old packages are set aside and expires them after an hour', async () => {
+    await writePackage(output, roots[0], 'previous tracer');
+    await writePackage(output, roots[1], 'previous SDK');
+
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const old = new Date(now - 2 * ONE_HOUR);
+    for (const name of roots) {
+      await fs.utimes(join(output, 'node_modules', name), old, old);
+    }
+
+    const { rename } = await vi.importActual<typeof fs>('node:fs/promises');
     const copyError = new Error('SDK replacement failed');
     const restoreError = new Error('SDK restoration failed');
-    const tracerDestination = join(output, 'node_modules/dd-trace-electron');
-    const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
-    const sdkBackup = join(output, 'node_modules/@datadog/.datadog-runtime-test-electron-sdk-previous');
-    const stagedSdk = join(staging, '@datadog/electron-sdk');
-    const directories = new Map([
-      [tracerDestination, 'previous tracer'],
-      [sdkDestination, 'previous SDK'],
-      [join(staging, 'dd-trace-electron'), 'new tracer'],
-      [stagedSdk, 'new SDK'],
-    ]);
-    mockDirectories(directories, (from) => {
-      if (from === stagedSdk) return copyError;
-      if (from === sdkBackup) return restoreError;
-      return undefined;
-    });
-
-    const copying = copyRuntimeDependencies(output, createRequire(plugin));
-    await expect(copying).rejects.toHaveProperty('cause', copyError);
-    await expect(copying).rejects.toHaveProperty('restoreErrors.0.cause', restoreError);
-    await expect(copying).rejects.toHaveProperty('restoreErrors.0.message', expect.stringContaining(sdkBackup));
-
-    expect([...directories].sort()).toEqual(
-      [
-        [tracerDestination, 'previous tracer'],
-        [sdkBackup, 'previous SDK'],
-      ].sort()
-    );
-  });
-
-  it('replaces both roots and removes their backups after a successful copy', async () => {
-    const tracerDestination = join(output, 'node_modules/dd-trace-electron');
-    const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
-    const directories = new Map([
-      [tracerDestination, 'previous tracer'],
-      [sdkDestination, 'previous SDK'],
-      [join(staging, 'dd-trace-electron'), 'new tracer'],
-      [join(staging, '@datadog/electron-sdk'), 'new SDK'],
-    ]);
-    mockDirectories(directories, () => undefined);
-
-    await copyRuntimeDependencies(output, createRequire(plugin));
-
-    expect([...directories].sort()).toEqual(
-      [
-        [tracerDestination, 'new tracer'],
-        [sdkDestination, 'new SDK'],
-      ].sort()
-    );
-  });
-
-  it('makes read-only previous package trees writable before deleting their backups', async () => {
-    const tracerDestination = join(output, 'node_modules/dd-trace-electron');
-    const sdkDestination = join(output, 'node_modules/@datadog/electron-sdk');
-    const sdkBackup = join(output, 'node_modules/@datadog/.datadog-runtime-test-electron-sdk-previous');
-    const backups = [tracerBackup, sdkBackup];
-    const directories = new Map([
-      [tracerDestination, 'old tracer'],
-      [sdkDestination, 'old SDK'],
-      [join(staging, 'dd-trace-electron'), 'new tracer'],
-      [join(staging, '@datadog/electron-sdk'), 'new SDK'],
-    ]);
-    mockDirectories(directories, () => undefined);
-    const modes = new Map<string, number>(
-      backups.flatMap(
-        (backup) =>
-          [
-            [backup, 0o555],
-            [join(backup, 'vendor'), 0o555],
-          ] as const
-      )
-    );
-    vi.mocked(fs.readdir).mockImplementation(
-      (directory) =>
-        Promise.resolve(
-          backups.includes(String(directory))
-            ? [{ parentPath: directory, name: 'vendor', isDirectory: () => true }]
-            : []
-        ) as unknown as ReturnType<typeof fs.readdir>
-    );
-    vi.mocked(fs.stat).mockImplementation((directory) =>
-      Promise.resolve({ mode: modes.get(String(directory)) ?? 0o755 } as Stats)
-    );
-    vi.mocked(fs.chmod).mockImplementation((directory, mode) => {
-      modes.set(String(directory), Number(mode));
-      return Promise.resolve();
-    });
-    const removeDirectory = vi.mocked(fs.rm).getMockImplementation()!;
-    vi.mocked(fs.rm).mockImplementation((directory, options) => {
-      if (
-        backups.includes(String(directory)) &&
-        [String(directory), join(String(directory), 'vendor')].some((path) => (modes.get(path)! & 0o200) === 0)
-      ) {
-        return Promise.reject(Object.assign(new Error('Read-only backup'), { code: 'EACCES' }));
+    let backup!: string;
+    vi.mocked(fs.rename).mockImplementation((from, to) => {
+      const source = String(from);
+      if (source.includes('.datadog-runtime-') && source.endsWith(join(roots[1]))) {
+        return Promise.reject(copyError);
       }
-      return removeDirectory(directory, options);
+      if (basename(source).endsWith('-electron-sdk-previous')) {
+        backup = source;
+        return Promise.reject(restoreError);
+      }
+      return rename(from, to);
     });
 
-    await copyRuntimeDependencies(output, createRequire(plugin));
+    await expect(copyRuntimeDependencies(output, resolveFrom)).rejects.toMatchObject({
+      cause: copyError,
+      restoreErrors: [expect.objectContaining({ cause: restoreError })],
+    });
 
-    expect([...directories].sort()).toEqual(
-      [
-        [tracerDestination, 'new tracer'],
-        [sdkDestination, 'new SDK'],
-      ].sort()
-    );
-    expect(vi.mocked(fs.chmod).mock.calls).toEqual(
-      backups.flatMap((backup) => [
-        [backup, 0o755],
-        [join(backup, 'vendor'), 0o755],
-      ])
-    );
-    for (const backup of backups) {
-      const chmod = vi.mocked(fs.chmod).mock.calls.findIndex(([path]) => path === join(backup, 'vendor'));
-      const removal = vi.mocked(fs.rm).mock.calls.findIndex(([path]) => path === backup);
-      expect(vi.mocked(fs.chmod).mock.invocationCallOrder[chmod]).toBeLessThan(
-        vi.mocked(fs.rm).mock.invocationCallOrder[removal]
-      );
+    expect(createRequire(join(output, 'main.cjs'))(roots[0])).toBe('previous tracer');
+    expect(createRequire(join(backup, 'package.json'))('./index.js')).toBe('previous SDK');
+    expect((await fs.stat(backup)).mtimeMs).toBe(now);
+    await expect(fs.stat(join(output, 'node_modules', roots[1]))).rejects.toMatchObject({ code: 'ENOENT' });
+    const entries = await fs.readdir(join(output, 'node_modules'), { recursive: true });
+    expect(entries.filter((entry) => basename(entry).startsWith('.datadog-runtime-'))).toEqual([
+      join('@datadog', basename(backup)),
+    ]);
+
+    vi.mocked(fs.rename).mockReset();
+    clock.mockReturnValue(now + ONE_HOUR);
+
+    await copyRuntimeDependencies(output, resolveFrom);
+
+    expect(await fs.readFile(join(backup, 'index.js'), 'utf8')).toBe('module.exports = "previous SDK";');
+    expect((await fs.stat(backup)).mtimeMs).toBe(now);
+
+    clock.mockReturnValue(now + ONE_HOUR + 1000);
+
+    await copyRuntimeDependencies(output, resolveFrom);
+
+    await expect(fs.stat(backup)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expectNoTemporaryDirectories(output);
+  });
+
+  it.each([true, false])(
+    'serializes aliased rebuilds without blocking other outputs (first copy succeeds: %s)',
+    async (success) => {
+      const alias = join(temporary, 'output-alias');
+      const other = join(temporary, 'other-output');
+      await fs.mkdir(output);
+      await fs.symlink(output, alias, 'junction');
+
+      const { cp } = await vi.importActual<typeof fs>('node:fs/promises');
+      const firstStarted = deferred();
+      const secondStarted = deferred();
+      const releaseFirst = deferred();
+      const releaseSecond = deferred();
+      const cause = new Error('First copy failed');
+
+      let copies = 0;
+      vi.mocked(fs.cp).mockImplementation(async (from, to, options) => {
+        if (from === tracer && String(to).startsWith(join(output, 'node_modules') + sep)) {
+          copies++;
+          if (copies === 1) {
+            firstStarted.resolve();
+            await releaseFirst.promise;
+            if (!success) throw cause;
+          } else if (copies === 2) {
+            secondStarted.resolve();
+            await releaseSecond.promise;
+          }
+        }
+        return cp(from, to, options);
+      });
+
+      const first = copyRuntimeDependencies(output, resolveFrom).catch((error: unknown) => error);
+      await firstStarted.promise;
+      const second = copyRuntimeDependencies(alias, resolveFrom);
+      let third: Promise<void> | undefined;
+      try {
+        await copyRuntimeDependencies(other, resolveFrom);
+        expect(copies).toBe(1);
+
+        releaseFirst.resolve();
+        const result = await first;
+        if (success) expect(result).toBeUndefined();
+        else expect(result).toHaveProperty('cause', cause);
+
+        await secondStarted.promise;
+        third = copyRuntimeDependencies(output, resolveFrom);
+        await copyRuntimeDependencies(other, resolveFrom);
+        expect(copies).toBe(2);
+      } finally {
+        releaseFirst.resolve();
+        releaseSecond.resolve();
+        await Promise.all([first, second, third]);
+      }
+
+      expect(copies).toBe(3);
+      const runtime = createRequire(join(output, 'main.cjs'));
+      expect(runtime(roots[0])).toBe('new tracer');
+      expect(runtime(roots[1])).toBe('new SDK');
+      await expectNoTemporaryDirectories(output);
     }
-  });
+  );
 
-  it.each([true, false])('retains restoration errors when claim cleanup succeeds: %s', async (cleanupSucceeds) => {
-    const copyError = new Error('Replacement failed');
-    const restoreError = new Error('Restoration failed');
-    const cleanupError = new Error('Claim removal failed');
-    if (!cleanupSucceeds) vi.mocked(fs.unlink).mockRejectedValueOnce(cleanupError);
-    vi.mocked(fs.rename)
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(copyError)
-      .mockRejectedValueOnce(restoreError);
+  it('rebuilds read-only output with a runtime that works outside its installation', async () => {
+    await writePackage(join(tracer, 'vendor'), 'embedded', 'bundled dependency');
 
-    const copying = copyRuntimeDependencies(output, createRequire(plugin));
-    await expect(copying).rejects.toHaveProperty('cause', copyError);
-    await expect(copying).rejects.toHaveProperty('restoreErrors.0.cause', restoreError);
-    await expect(copying).rejects.toHaveProperty('restoreErrors.0.message', expect.stringContaining(tracerBackup));
-    if (!cleanupSucceeds) await expect(copying).rejects.toHaveProperty('cleanupErrors.0.cause', cleanupError);
+    for (const [index, name] of roots.entries()) {
+      const directory = await writePackage(output, name, `old ${index}`);
+      const vendor = join(directory, 'vendor');
+      await fs.mkdir(vendor);
+      await fs.writeFile(join(vendor, 'asset'), 'previous contents');
+      await fs.chmod(vendor, 0o555);
+      await fs.chmod(directory, 0o555);
+    }
 
-    expect(fs.rename).toHaveBeenLastCalledWith(tracerBackup, join(output, 'node_modules/dd-trace-electron'));
-    expect(vi.mocked(fs.rm).mock.calls).toEqual([[staging, { recursive: true, force: true }]]);
-  });
+    await copyRuntimeDependencies(output, resolveFrom);
+    await fs.rm(installation, { recursive: true });
+    await fs.rm(join(temporary, 'store'), { recursive: true });
 
-  it('rejects a missing runtime root before modifying output', async () => {
-    resolutions.get(plugin)!['dd-trace-electron'] = '';
-
-    await expect(copyRuntimeDependencies(output, createRequire(plugin))).rejects.toThrow(
-      "Failed to resolve runtime package 'dd-trace-electron'"
+    const runtime = createRequire(join(output, 'main.cjs'));
+    expect(runtime('dd-trace-electron')).toBe('new tracer');
+    expect(runtime('@datadog/electron-sdk')).toBe('new SDK');
+    const tracerRequire = createRequire(runtime.resolve('dd-trace-electron'));
+    expect(tracerRequire('child')).toBe('child');
+    const vendor = createRequire(join(output, 'node_modules/dd-trace-electron/vendor/main.cjs'));
+    expect(vendor('embedded')).toBe('bundled dependency');
+    expect((await fs.lstat(join(output, 'node_modules/dd-trace-electron/node_modules/child'))).isSymbolicLink()).toBe(
+      false
     );
-
-    expect(fs.mkdir).not.toHaveBeenCalled();
-    expect(fs.rename).not.toHaveBeenCalled();
-    expect(fs.rm).not.toHaveBeenCalled();
+    await expectNoTemporaryDirectories(output);
   });
+
+  it.each([
+    { name: roots[0], hasPreviousOutput: true, failBackup: false },
+    { name: roots[0], hasPreviousOutput: true, failBackup: true },
+    { name: roots[1], hasPreviousOutput: true, failBackup: false },
+    { name: roots[1], hasPreviousOutput: false, failBackup: false },
+    { name: roots[1], hasPreviousOutput: true, failBackup: true },
+  ])(
+    'restores both roots on $name replacement failure ($hasPreviousOutput previous output, $failBackup backup failure)',
+    async ({ name, hasPreviousOutput, failBackup }) => {
+      if (hasPreviousOutput) {
+        await writePackage(output, roots[0], 'previous tracer');
+        await writePackage(output, roots[1], 'previous SDK');
+      }
+
+      const { rename } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+      const cause = new Error('Replacement failed');
+      vi.mocked(fs.rename).mockImplementation((from, to) => {
+        const source = String(from);
+        const fails = failBackup
+          ? source === join(output, 'node_modules', name)
+          : source.includes('.datadog-runtime-') && source.endsWith(join(name));
+        if (fails) {
+          return Promise.reject(cause);
+        }
+
+        return rename(from, to);
+      });
+
+      await expect(copyRuntimeDependencies(output, resolveFrom)).rejects.toMatchObject({ cause, restoreErrors: [] });
+
+      for (const [index, name] of roots.entries()) {
+        const directory = join(output, 'node_modules', name);
+        if (hasPreviousOutput) {
+          const runtime = createRequire(join(output, 'main.cjs'));
+          expect(runtime(name)).toBe(index === 0 ? 'previous tracer' : 'previous SDK');
+        } else {
+          await expect(fs.stat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+        }
+      }
+
+      await expectNoTemporaryDirectories(output);
+    }
+  );
+
+  it.each([true, false])(
+    'cleans only old staging and discards old recovery backups only after success (copy succeeds: %s)',
+    async (success) => {
+      const modules = join(output, 'node_modules');
+      const abandoned = join(modules, '.datadog-runtime-Abc123');
+      const recent = join(modules, '.datadog-runtime-New123');
+      const oldBackups = [
+        join(modules, '.datadog-runtime-Old123-dd-trace-electron-previous'),
+        join(modules, '@datadog/.datadog-runtime-Old123-electron-sdk-previous'),
+      ];
+      const recentBackup = join(modules, '.datadog-runtime-New123-dd-trace-electron-previous');
+      const unrelated = join(modules, '.datadog-runtime-unrelated');
+      const now = Math.floor(Date.now() / 1000) * 1000;
+      vi.spyOn(Date, 'now').mockReturnValue(now);
+      const old = new Date(now - ONE_HOUR - 1000);
+      const recentTime = new Date(now - ONE_HOUR);
+      for (const directory of [abandoned, recent, ...oldBackups, recentBackup, unrelated]) {
+        await fs.mkdir(join(directory, 'vendor'), { recursive: true });
+        await fs.writeFile(join(directory, 'vendor/asset'), 'retained contents');
+      }
+
+      const matchingFile = join(modules, '.datadog-runtime-Fil123');
+      await fs.writeFile(matchingFile, 'not a directory');
+      await fs.utimes(matchingFile, old, old);
+
+      for (const directory of [abandoned, ...oldBackups, unrelated]) await fs.utimes(directory, old, old);
+      for (const directory of [recent, recentBackup]) await fs.utimes(directory, recentTime, recentTime);
+      await fs.chmod(join(abandoned, 'vendor'), 0o555);
+      await fs.chmod(abandoned, 0o555);
+
+      if (!success) {
+        await fs.writeFile(
+          join(installation, 'node_modules/dd-trace-electron/package.json'),
+          JSON.stringify({ dependencies: { 'missing-runtime-dependency': '1' } })
+        );
+      }
+
+      const copying = copyRuntimeDependencies(output, resolveFrom);
+      if (success) await copying;
+      else await expect(copying).rejects.toThrow("Failed to resolve runtime package 'missing-runtime-dependency'");
+
+      await expect(fs.stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' });
+
+      for (const directory of oldBackups) {
+        if (success) await expect(fs.stat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+        else expect(await fs.readFile(join(directory, 'vendor/asset'), 'utf8')).toBe('retained contents');
+      }
+
+      for (const directory of [recent, recentBackup, unrelated]) {
+        expect(await fs.readFile(join(directory, 'vendor/asset'), 'utf8')).toBe('retained contents');
+      }
+
+      expect(await fs.readFile(matchingFile, 'utf8')).toBe('not a directory');
+    }
+  );
 });
 
-function mockDirectories(
-  directories: Map<string, string>,
-  renameFailure: (from: string, to: string) => Error | undefined
-) {
-  vi.mocked(fs.rename).mockImplementation((from, to) => {
-    const source = String(from);
-    const destination = String(to);
-    const failure = renameFailure(source, destination);
-    if (failure) return Promise.reject(failure);
-    const contents = directories.get(source);
-    if (contents === undefined)
-      return Promise.reject(Object.assign(new Error('Missing directory'), { code: 'ENOENT' }));
-    if (directories.has(destination)) {
-      return Promise.reject(Object.assign(new Error('Destination is not empty'), { code: 'ENOTEMPTY' }));
-    }
-    directories.delete(source);
-    directories.set(destination, contents);
-    return Promise.resolve();
+async function writePackage(base: string, name: string, value: string, dependencies?: Record<string, string>) {
+  const directory = join(base, 'node_modules', name);
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(join(directory, 'package.json'), JSON.stringify({ name, main: 'index.js', dependencies }));
+  await fs.writeFile(join(directory, 'index.js'), `module.exports = ${JSON.stringify(value)};`);
+
+  return directory;
+}
+
+async function expectNoTemporaryDirectories(output: string) {
+  const entries = await fs.readdir(join(output, 'node_modules'), { recursive: true });
+  expect(entries.filter((entry) => basename(entry).startsWith('.datadog-runtime-'))).toEqual([]);
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
   });
-  vi.mocked(fs.rm).mockImplementation((directory) => {
-    for (const path of directories.keys()) {
-      if (path === directory || path.startsWith(String(directory) + sep)) directories.delete(path);
-    }
-    return Promise.resolve();
-  });
+
+  return { promise, resolve };
 }
