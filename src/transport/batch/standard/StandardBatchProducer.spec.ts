@@ -166,18 +166,26 @@ describe('StandardBatchProducer', () => {
       expect(fsMocks.appendFile.mock.calls[2][1]).toBe(`{"order":3}\n`);
     });
 
-    it('reports write errors to the customer and keeps the queue processing subsequent posts', async () => {
+    it('reports only the first write error to the customer, even after writes recover, and keeps processing posts', async () => {
       vi.mocked(display.error).mockClear();
-      fsMocks.appendFile.mockRejectedValueOnce(new Error('write failed')).mockResolvedValueOnce(undefined);
+      const error = new Error('write failed');
+      fsMocks.appendFile
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('write failed again'));
 
       const producer = await StandardBatchProducer.create(config, identityPathScrubber);
 
+      producer.post({ data: { good: true } });
       producer.post({ data: { bad: true } });
       producer.post({ data: { good: true } });
+      await producer.flush();
+      producer.post({ data: { bad: true } });
 
       await expect(producer.flush()).resolves.not.toThrow();
-      expect(fsMocks.appendFile).toHaveBeenCalledTimes(2);
-      expect(display.error).toHaveBeenCalledTimes(1);
+      expect(fsMocks.appendFile).toHaveBeenCalledTimes(4);
+      expect(display.error).toHaveBeenCalledExactlyOnceWith('Failed to write batch to disk', error);
     });
   });
 
@@ -400,21 +408,22 @@ describe('StandardBatchProducer', () => {
       expect(fsMocks.unlink).toHaveBeenCalledWith(path.join(config.trackPath, 'batch-0001.log'));
     });
 
-    it('still evicts when the write fails (e.g. ENOSPC)', async () => {
-      // The full-disk case is exactly what the cap targets: a failed write must not skip eviction,
-      // or the backlog is never trimmed and no space is ever freed.
-      const logFiles = Array.from({ length: 102 }, (_, i) => `batch-${String(i).padStart(4, '0')}.log`);
+    it('still evicts on every failed write (e.g. ENOSPC)', async () => {
+      // The full-disk case is exactly what the cap targets: a failed write trims the backlog right away
+      // instead of waiting for the next flush.
+      const logFiles = Array.from({ length: 101 }, (_, i) => `batch-${String(i).padStart(4, '0')}.log`);
       fsMocks.unlink.mockResolvedValue(undefined);
 
       const producer = await StandardBatchProducer.create(config, identityPathScrubber);
-      fsMocks.readdir.mockResolvedValueOnce(logFiles);
+      fsMocks.readdir.mockResolvedValue(logFiles);
       fsMocks.appendFile.mockRejectedValue(new Error('ENOSPC'));
 
-      producer.post({ data: { event: 'test' } });
+      producer.post({ data: { order: 1 } });
+      producer.post({ data: { order: 2 } });
       await (producer as unknown as { writeQueue: Promise<void> }).writeQueue;
 
-      expect(fsMocks.unlink).toHaveBeenCalledWith(path.join(config.trackPath, 'batch-0000.log'));
-      expect(fsMocks.unlink).toHaveBeenCalledWith(path.join(config.trackPath, 'batch-0001.log'));
+      const oldest = path.join(config.trackPath, 'batch-0000.log');
+      expect(fsMocks.unlink.mock.calls).toEqual([[oldest], [oldest]]);
     });
 
     it('orders by sequence numerically, not lexically, when timestamps tie', async () => {
