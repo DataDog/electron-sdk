@@ -3,10 +3,10 @@
  *
  * Each test runs once per Playwright project (app × mode, including configured variants).
  */
-import { dirname, join, posix, sep } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   test,
@@ -43,6 +43,43 @@ interface IntegrationTestWindow {
 }
 
 test.describe('electron-builder runtime dependency packaging @integration', () => {
+  test('resolves the non-hoisted runtime entirely inside the isolated plugin output', async ({
+    appDirectory,
+    variant,
+  }) => {
+    test.skip(variant !== 'pnpm-plugin-copy', 'isolated pnpm variant only');
+    const installation = getIntegrationAppDirectory('electron-builder-vite', variant);
+    const installedSdk = createRequire(
+      createRequire(join(installation, 'package.json')).resolve('@datadog/electron-sdk/vite-plugin')
+    );
+    expect(installedSdk.resolve('dd-trace-electron')).toBeTruthy();
+    // This is the lookup the old copier incorrectly used for every dependency.
+    expect(() => installedSdk.resolve('dc-polyfill')).toThrow();
+    expect(existsSync(join(appDirectory, 'node_modules'))).toBe(false);
+
+    const isolatedRoot = await realpath(appDirectory);
+    const main = findDevMainScript(isolatedRoot, variant);
+    const sdkEntry = createRequire(main).resolve('@datadog/electron-sdk');
+    const sdk = createRequire(sdkEntry);
+    const tracer = createRequire(sdk.resolve('dd-trace-electron'));
+    const hook = createRequire(tracer.resolve('import-in-the-middle'));
+    for (const path of [
+      sdkEntry,
+      sdk.resolve('dd-trace-electron'),
+      tracer.resolve('dc-polyfill'),
+      tracer.resolve('opentracing'),
+      tracer.resolve('import-in-the-middle'),
+      ...['cjs-module-lexer', 'es-module-lexer', 'module-details-from-path'].map((name) => hook.resolve(name)),
+    ]) {
+      const local = relative(isolatedRoot, await realpath(path));
+      expect(isAbsolute(local)).toBe(false);
+      expect(local.split(sep)).not.toContain('..');
+    }
+    for (const entry of await readdir(dirname(main), { recursive: true, withFileTypes: true })) {
+      expect(entry.isSymbolicLink()).toBe(false);
+    }
+  });
+
   test('stages Datadog dependencies according to the plugin option', ({ app, mode, variant }) => {
     test.skip(
       mode !== 'packaged' || (!getCompatibilityRun() && app !== 'electron-builder-vite'),
@@ -197,14 +234,18 @@ test.describe('custom-session window instrumentation @integration', () => {
 });
 
 test.describe('crash reporting across restart @integration', () => {
-  test('processes a crash dump and sends an error event on restart', async ({ app, mode, variant, intake }) => {
-    const appDir = getIntegrationAppDirectory(app, variant);
+  test('processes a crash dump and sends an error event on restart', async ({
+    appDirectory,
+    mode,
+    variant,
+    intake,
+  }) => {
     const userDataDir = await mkdtemp(join(tmpdir(), 'electron-sdk-integration-'));
     let activeApp: ElectronApplication | undefined;
 
     try {
       // Phase 1: Launch, confirm SDK is running, then crash
-      const firstApp = await launchApp(appDir, mode, intake, userDataDir, variant);
+      const firstApp = await launchApp(appDirectory, mode, intake, userDataDir, variant);
       activeApp = firstApp;
       const firstWindow = await firstApp.firstWindow();
       await firstWindow.waitForLoadState('load');
@@ -224,7 +265,7 @@ test.describe('crash reporting across restart @integration', () => {
       intake.clear();
 
       // Phase 2: Relaunch — crash dump is processed on startup, error event sent to intake
-      const secondApp = await launchApp(appDir, mode, intake, userDataDir, variant);
+      const secondApp = await launchApp(appDirectory, mode, intake, userDataDir, variant);
       activeApp = secondApp;
       const secondWindow = await secondApp.firstWindow();
       await secondWindow.waitForLoadState('load');

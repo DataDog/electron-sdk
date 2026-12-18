@@ -127,7 +127,7 @@ source. The main-process bundler configuration must still register the correspon
 
 ## Compatibility fallback
 
-If the packager cannot stage runtime dependencies, enable the plugin's best-effort copier in the
+If the packager cannot stage runtime dependencies, enable the plugin's compatibility copier in the
 existing main-process bundler configuration:
 
 ```ts
@@ -136,8 +136,15 @@ new DatadogWebpackPlugin({ copyRuntimeDependencies: true });
 datadogEsbuildPlugin({ copyRuntimeDependencies: true });
 ```
 
-Use the plugin matching the application's bundler. This fallback depends on the package manager's
-installation layout; prefer packager staging when available.
+Use the plugin matching the application's bundler. The copier resolves dependencies from their
+declaring packages, including isolated pnpm layouts, and stages a nested `node_modules` tree with
+separate versions for each parent. The build fails if a required package cannot be resolved or copied.
+If the build output points to the installed SDK or tracer, copying is skipped to preserve the installation.
+Builds in separate processes must use separate output directories.
+
+Only `dependencies` are traversed; optional dependencies and application-provided peers are not staged.
+This fallback expects ordinary package files on disk; Yarn PnP archive installations are not covered.
+Prefer packager staging when available.
 
 ## Verify the packaged application
 

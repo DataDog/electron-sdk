@@ -61,6 +61,7 @@ flowchart LR
     subgraph Sources
         RUM[RUM collection]
         RRUM[Renderer RUM bridge]
+        LOGS[Main-process logs]
         RLOGS[Renderer Logs bridge]
         TEL[Telemetry]
     end
@@ -68,7 +69,8 @@ flowchart LR
     subgraph Assembly
         HOOKS{Format Hooks}
         COMBINE[combine]
-        BEFORE_SEND[beforeSendRum]
+        BEFORE_SEND_RUM[beforeSendRum]
+        BEFORE_SEND_LOG[beforeSendLog]
     end
 
     subgraph "Hook Providers"
@@ -87,6 +89,7 @@ flowchart LR
 
     RUM -- RawRumEvent --> COMBINE
     RRUM -- RumEvent --> COMBINE
+    LOGS -- RawLogsEvent --> COMBINE
     RLOGS -- LogsEvent --> COMBINE
     TEL -- RawTelemetryEvent --> COMBINE
     CC -. "application.id, service, ..." .-> HOOKS
@@ -95,9 +98,11 @@ flowchart LR
     UC -. "usr" .-> HOOKS
     AC -. "account" .-> HOOKS
     HOOKS --> COMBINE
-    COMBINE -- RUM event --> BEFORE_SEND
-    BEFORE_SEND -- ServerEvent --> BM
-    COMBINE -- Telemetry/logs ServerEvent --> BM
+    COMBINE -- RUM event --> BEFORE_SEND_RUM
+    COMBINE -- Log event --> BEFORE_SEND_LOG
+    BEFORE_SEND_RUM -- ServerRumEvent --> BM
+    BEFORE_SEND_LOG -- ServerLogsEvent --> BM
+    COMBINE -- ServerTelemetryEvent --> BM
     BM --> BP
     BM --> BC
     BP -. "write" .-> DISK[Disk]
@@ -133,6 +138,9 @@ emitting the final `ServerRumEvent`, with `source` identifying the originating p
 passed through the Browser SDK's `beforeSend` before crossing the bridge. Telemetry, logs, profiles, and spans are not
 passed to `beforeSendRum`.
 
+The same assembly paths apply `beforeSendLog` to sampled-in logs after consent checks and enrichment, before
+emitting a `ServerLogsEvent`. The callback runs in the main process for either log source, before batch storage.
+
 #### Format Hooks
 
 `createFormatHooks()` creates per-format hook pairs (`registerRum`/`triggerRum`, `registerTelemetry`/`triggerTelemetry`, `registerLogs`/`triggerLogs`, `registerSpan`/`triggerSpan`). Each hook callback receives a `source: EventSource` param (MAIN or RENDERER) and can return:
@@ -159,7 +167,7 @@ See `src/assembly/` and `src/assembly/commonContext.ts`.
 
 `PathScrubber` (`src/tools/pathScrubber.ts`) replaces the app path with `/` in serialized payloads, so stack frames and URLs match uploaded source maps. Only the app path is rewritten: other paths, such as the data folders (`userData`, `crashDumps`), are left as is.
 
-- Built once in `init()` and injected into the three exit points (`StandardBatchProducer`, `ProfileBatchProducer`, `Segment.flush`), after `beforeSendRum`. Batch rotation and the replay raw size (`raw_segment_size`) are computed on the scrubbed text.
+- Built once in `init()` and injected into the three exit points (`StandardBatchProducer`, `ProfileBatchProducer`, `Segment.flush`), after `beforeSendRum` and `beforeSendLog`. Batch rotation and the replay raw size (`raw_segment_size`) are computed on the scrubbed text.
 - Contract: valid JSON in and out, never throws; an unscrubbed payload is sent rather than lost.
 - Known limits are listed in the class JSDoc.
 
@@ -520,9 +528,13 @@ resolution still require its package files. The application packager stages the 
 `dd-trace-electron`, and their runtime dependencies by default. Forge Vite and Webpack need the
 `packagerConfig.ignore` override described in [the setup guide](RUNTIME_DEPENDENCIES.md).
 
-With `copyRuntimeDependencies: true`, the plugins copy package trees into the build output as a
-best-effort compatibility fallback. Their `copyPackageTree` helper walks `dependencies`, skipping
-`optionalDependencies`. Default packager staging can retain the optional OpenTelemetry API
+With `copyRuntimeDependencies: true`, the plugins share an asynchronous copier that resolves each
+dependency from its declaring package and stages it under that parent's `node_modules`. It reuses
+matching ancestors for cycles, preserves distinct dependency versions, refreshes owned package
+directories on rebuild, and excludes installation `node_modules` links from the source copy.
+Copied directories are made owner-writable so read-only stores such as Bazel's can be staged and refreshed.
+Resolution or copy errors fail the build. The copier walks `dependencies`, skipping
+`optionalDependencies` and leaving peers to the application. Default packager staging can retain the optional OpenTelemetry API
 packages. Neither path needs to strip the native product dependencies omitted from the
 `dd-trace-electron` manifest.
 

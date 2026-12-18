@@ -51,6 +51,7 @@ export interface TestFixtures {
   rumBrowserSdk: Record<string, unknown> | null;
   sdkConfigOverrides: Partial<InitConfiguration> | null;
   beforeSendRumEnabled: boolean;
+  beforeSendLogEnabled: boolean;
   fileProfiling: boolean;
   ipcResourcesEnabled: boolean;
   /** Adds `electronPlugin()` to the Browser SDK that `rumBrowserSdk` runs in the main window. */
@@ -102,6 +103,7 @@ export const test = intakeTest.extend<TestFixtures>({
       rumBrowserSdk,
       sdkConfigOverrides,
       beforeSendRumEnabled,
+      beforeSendLogEnabled,
       fileProfiling,
       ipcResourcesEnabled,
       electronPluginEnabled,
@@ -111,6 +113,7 @@ export const test = intakeTest.extend<TestFixtures>({
     const userDataDir = await createUserDataDir();
     const electronApp = await launchApp(intake, userDataDir, rumBrowserSdk, sdkConfigOverrides, {
       ...(beforeSendRumEnabled && { DD_E2E_BEFORE_SEND_RUM: '1' }),
+      ...(beforeSendLogEnabled && { DD_E2E_BEFORE_SEND_LOG: '1' }),
       ...(fileProfiling && { DD_E2E_FILE_PROFILING: '1' }),
       ...(ipcResourcesEnabled && IPC_RESOURCES_ENV),
       ...(electronPluginEnabled && { DD_E2E_ELECTRON_PLUGIN: '1' }),
@@ -137,6 +140,7 @@ export const test = intakeTest.extend<TestFixtures>({
   sdkConfigOverrides: [null, { option: true }],
 
   beforeSendRumEnabled: [false, { option: true }],
+  beforeSendLogEnabled: [false, { option: true }],
 
   fileProfiling: [false, { option: true }],
 

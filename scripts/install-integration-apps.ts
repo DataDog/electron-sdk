@@ -4,16 +4,18 @@
  * For each app under e2e/integration/apps/:
  *   - Runs `yarn install`
  *   - Runs `yarn package`
+ * Then builds a separate isolated pnpm variant of the maintained Vite app.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { command } from './lib/command.ts';
 import { printLog, runMain } from './lib/executionUtils.ts';
+import { preparePnpmIntegration } from './lib/pnpmIntegration.ts';
 
 const appsDir = path.join(import.meta.dirname, '../e2e/integration/apps');
 const packageOutputDirectories = ['dist', 'out', '.vite', '.webpack'];
 
-runMain(() => {
+runMain(async () => {
   const apps = fs
     .readdirSync(appsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -48,5 +50,6 @@ runMain(() => {
     }
   }
 
+  await preparePnpmIntegration();
   printLog('\nAll integration apps ready.');
 });

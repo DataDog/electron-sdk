@@ -39,3 +39,6 @@ logs/
 
 # Windows container artifacts
 windows-test-artifacts/
+
+# Generated isolated pnpm integration app
+e2e/integration/generated/

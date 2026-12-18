@@ -21,11 +21,17 @@ when unset, fixture builds use packager-owned copying. The test runner passes on
 `DD_ELECTRON_COMPATIBILITY_TARGET`, from which fixtures derive their paths and expected version.
 The existing `test:e2e` and `test:integration` commands still use their regular fixtures.
 
+Every target also runs `electron-builder-vite-pnpm-plugin-copy`: the shared Vite app built with
+`copyRuntimeDependencies: true` in an isolated pnpm installation with `hoist: false`. Preparation
+installs the target's Electron version and SDK tarball. Its dependency store and launched output
+are outside the checkout, so the repository's dependencies cannot mask missing runtime packages.
+
 Pass normal Playwright options to select tests without preparing another target:
 
 ```sh
 yarn test:compatibility electron-41 --project=e2e
 yarn test:compatibility electron-41 --project=forge-vite-packaged --grep 'view event'
+yarn test:compatibility electron-41 --project=electron-builder-vite-pnpm-plugin-copy
 ```
 
 ## CI

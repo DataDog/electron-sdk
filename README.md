@@ -168,7 +168,8 @@ The SDK instruments Electron as it is loaded, which requires correct module load
 Each plugin accepts `copyRuntimeDependencies`, which controls whether it copies the SDK, `dd-trace-electron`,
 and their runtime dependencies into the build output. It defaults to `false`: the application
 packager must include those dependencies in the packaged app. Set `copyRuntimeDependencies: true`
-only as a best-effort compatibility fallback when the packager cannot stage them.
+only as a compatibility fallback when the packager cannot stage them. Missing or uncopyable required
+dependencies fail the build.
 
 Keep `@datadog/electron-sdk` in the application's production `dependencies`; it brings `dd-trace-electron`
 as a runtime dependency. Applications already using `copyRuntimeDependencies: false` with working
@@ -263,7 +264,7 @@ await esbuild.build({
 - **Global Context** — Attach custom attributes to RUM events from the main process
 - **User & Account Info** — Attach user and account identity to all RUM events and traces
 - **Operation Monitoring** _(experimental)_ — Track start / succeed / fail steps of critical user-facing workflows
-- **Event Filtering and Scrubbing** — Modify or discard RUM events with `beforeSendRum`
+- **Event Filtering and Scrubbing** — Modify or discard RUM events and logs with `beforeSendRum` and `beforeSendLog`
 - **Tracking Consent** — Collect and send data according to the end user's consent
 - **Source Maps** — Resolve main process and renderer stack traces to your original source code
 
@@ -304,6 +305,37 @@ still sent. Editable string fields must remain strings; use an empty string to c
 Renderer events may first pass through the Browser SDK's `beforeSend`, then through Electron's `beforeSendRum` after
 main-process enrichment. Filtering them at this stage prevents upload but does not undo Browser counters, lifecycle
 effects, or Electron session activity that already occurred. Spans are not passed to this callback.
+
+Use `beforeSendLog` to filter or scrub main-process and renderer logs after Electron enriches them:
+
+```ts
+await init({
+  // ...
+  beforeSendLog: (log, { source }) => {
+    if (source === 'renderer' && log.internal === true) return false;
+    delete log.access_token;
+    if (typeof log.message === 'string') {
+      log.message = log.message.replace(/token=[^&\s]+/g, 'token=[REDACTED]');
+    }
+    return true;
+  },
+});
+```
+
+Editable fields include the message, error and cause messages and stacks, HTTP URL, view name, URL and referrer,
+execution context name, and custom log attributes. Use an empty string to clear a supported string field, or
+`delete` to remove a custom attribute. This includes nested properties inside `account`, `error`, `execution_context`,
+`http`, `logger`, `session`, `user_action`, `usr`, and `view`. The SDK ignores edits to correlation fields,
+user and account identity, service, version, tags, and severity.
+
+Within those fields, use `delete` on properties of existing custom array items. The SDK preserves array membership and
+order. Cause messages and stacks are editable. The SDK preserves all other item properties in `error.causes` and
+`error.wasm_modules`.
+
+Returning `false` discards the log. If the callback throws, the SDK reports the error and keeps the log with any supported
+edits already made.
+Renderer logs may pass through Browser Logs' `beforeSend` before reaching Electron's `beforeSendLog`.
+Check the type of `message` and `status` before using them as strings, since logs may carry other values or omit them.
 
 ### Tracking Consent
 
@@ -750,6 +782,7 @@ interface FeatureOperationOptions {
 | `defaultPrivacyLevel`     | `'mask' \| 'allow' \| 'mask-user-input'`  | No       | `'mask'`    | Default privacy level for renderer session replay                                                                                                                                    |
 | `allowedRendererHosts`    | `string[]`                                | Yes      | —           | Hostnames allowed for the renderer bridge (required; see table below)                                                                                                                |
 | `beforeSendRum`           | `RumBeforeSend`                           | No       | —           | Modify or discard fully assembled main-process and renderer RUM events                                                                                                               |
+| `beforeSendLog`           | `LogBeforeSend`                           | No       | —           | Modify or discard fully assembled main-process and renderer logs                                                                                                                     |
 
 #### `traceSamplingRules`
 
