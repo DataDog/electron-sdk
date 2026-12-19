@@ -1,8 +1,11 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { display as browserDisplay, SANITIZE_DEFAULT_MAX_CHARACTER_COUNT } from '@datadog/browser-core';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { display } from '../../tools/display';
 import { type TimeStamp } from '@datadog/js-core/time';
 import { EventSource } from '../../event';
 import { createFormatHooks, type FormatHooks, type RumEventType } from '../../assembly';
 import { UserContext, type UserInfo } from './userContext';
+import { AccountContext } from './accountContext';
 import type { ContextHistory } from './contextManager';
 
 const T0 = 0 as TimeStamp;
@@ -20,8 +23,213 @@ describe('UserContext', () => {
   }
 
   beforeEach(() => {
+    vi.spyOn(display, 'warn').mockImplementation(() => undefined);
     hooks = createFormatHooks();
     userContext = new UserContext(hooks);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  describe('sanitization at mutation time', () => {
+    it.each(['user', 'account'] as const)(
+      'skips oversized additional %s fields without logging their values',
+      (kind) => {
+        const browserWarning = vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+        const context = kind === 'user' ? new UserContext(hooks) : new AccountContext(hooks);
+        const info = {
+          id: 'customer-1',
+          profile: { token: 'secret', blob: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT) },
+          region: 'eu',
+        };
+
+        context.setContext(info);
+
+        expect(context.getInfo()).toEqual({ id: 'customer-1', region: 'eu' });
+        expect(display.warn).toHaveBeenCalledExactlyOnceWith(
+          `${kind} attributes exceeding the context size limit were ignored.`
+        );
+        expect(browserWarning).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['user', 'account'] as const)(
+      'does not report skipped %s fields when invalid extra info prevents the update',
+      (kind) => {
+        const history = createHistory(vi.fn());
+        const context = kind === 'user' ? new UserContext(hooks, history) : new AccountContext(hooks, history);
+        const original = { id: 'original', extraInfo: { plan: 'paid' } };
+        context.setContext(original);
+        const update = {
+          id: 'replacement',
+          profile: { blob: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT) },
+          extraInfo: { toJSON: () => null },
+        };
+
+        context.setContext(update);
+
+        expect(context.getInfo()).toEqual(original);
+        expect(history.closeAndAdd).toHaveBeenCalledOnce();
+        expect(display.warn).toHaveBeenCalledExactlyOnceWith(
+          'Extra-info attributes could not be sanitized; the context will not be updated.'
+        );
+      }
+    );
+
+    it.each(['user', 'account'] as const)('keeps array entries in %s extra info', (kind) => {
+      const context = kind === 'user' ? new UserContext(hooks) : new AccountContext(hooks);
+      const inputs = [{ toJSON: () => ['first', 'second'] }, ['first', 'second'] as unknown as Record<string, unknown>];
+      for (const extraInfo of inputs) {
+        context.setContext({ id: 'customer-1', extraInfo });
+        expect(context.getInfo()).toEqual({ id: 'customer-1', extraInfo: { '0': 'first', '1': 'second' } });
+      }
+      expect(display.warn).not.toHaveBeenCalled();
+    });
+
+    it.each(['user', 'account'] as const)(
+      'keeps %s identity and history when extra-info sanitization does not return an object',
+      (kind) => {
+        const history = createHistory(vi.fn());
+        const context = kind === 'user' ? new UserContext(hooks, history) : new AccountContext(hooks, history);
+        const original = { id: 'original', extraInfo: { plan: 'paid' } };
+        context.setContext(original);
+        const invalidExtraInfo = { plan: 'other', toJSON: () => null };
+
+        context.setContext({ id: 'replacement', extraInfo: invalidExtraInfo });
+        context.addExtraInfo(invalidExtraInfo);
+
+        expect(context.getInfo()).toEqual(original);
+        expect(history.closeAndAdd).toHaveBeenCalledOnce();
+        expect(history.closeActive).not.toHaveBeenCalled();
+        expect(display.warn).toHaveBeenCalledTimes(2);
+        expect(display.warn).toHaveBeenCalledWith(
+          'Extra-info attributes could not be sanitized; the context will not be updated.'
+        );
+      }
+    );
+
+    it.each(['id', 'name', 'email'] as const)(
+      'rejects an oversized %s atomically without logging its value',
+      (field) => {
+        const browserWarning = vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+        const history = createHistory(vi.fn());
+        userContext = new UserContext(hooks, history);
+        const original = { id: 'original', name: 'Original', extraInfo: { plan: 'paid' } };
+        userContext.setUserInfo(original);
+        userContext.setUserInfo({
+          id: 'replacement',
+          [field]: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT),
+          extraInfo: { plan: 'other' },
+        });
+        expect(userContext.getInfo()).toEqual(original);
+        expect(history.closeAndAdd).toHaveBeenCalledOnce();
+        expect(history.closeActive).not.toHaveBeenCalled();
+        expect(display.warn).toHaveBeenCalledExactlyOnceWith(
+          `The property "${field}" of user exceeds the context size limit; the context will not be updated.`
+        );
+        expect(browserWarning).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['id', 'name', 'email'] as const)('counts JSON escaping at the %s size boundary', (field) => {
+      const browserWarning = vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+      const boundary = 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT - 2);
+      userContext.setUserInfo({ id: 'customer-1', [field]: boundary });
+      expect(userContext.getInfo()?.[field]).toBe(boundary);
+      userContext.setUserInfo({ id: 'customer-1', [field]: '"'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT / 2) });
+      expect(userContext.getInfo()?.[field]).toBe(boundary);
+      expect(display.warn).toHaveBeenCalledExactlyOnceWith(
+        `The property "${field}" of user exceeds the context size limit; the context will not be updated.`
+      );
+      expect(browserWarning).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('uses space freed by a same-call shrink, shrink first: %s', (shrinkFirst) => {
+      userContext.setContext({ id: 'customer-1', extraInfo: { blob: 'x'.repeat(200_000), existing: 'old' } });
+      const additions = { note: 'y'.repeat(50_000), existing: 'z'.repeat(50_000) };
+      userContext.addExtraInfo(shrinkFirst ? { blob: 'short', ...additions } : { ...additions, blob: 'short' });
+      expect(userContext.getInfo()?.extraInfo).toEqual({ blob: 'short', ...additions });
+      expect(display.warn).not.toHaveBeenCalled();
+    });
+
+    it('counts escaped keys and nested values exactly at the extras size limit', () => {
+      const escapedKey = 'key"\\\n';
+      const extraInfo = { [escapedKey]: { message: '"🌍\\' }, padding: '' };
+      extraInfo.padding = 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT - JSON.stringify(extraInfo).length);
+
+      userContext.setContext({ id: 'customer-1', extraInfo });
+      expect(userContext.getInfo()?.extraInfo).toEqual(extraInfo);
+      expect(JSON.stringify(userContext.getInfo()?.extraInfo)).toHaveLength(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT);
+
+      userContext.addExtraInfo({ padding: `${extraInfo.padding}x` });
+      expect(userContext.getInfo()?.extraInfo).toEqual(extraInfo);
+      expect(display.warn).toHaveBeenCalledOnce();
+    });
+
+    it('accepts many small extras within the size limit', () => {
+      const extraInfo = Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`key${i}`, i]));
+      userContext.setContext({ id: 'customer-1', extraInfo });
+      expect(userContext.getInfo()?.extraInfo).toEqual(extraInfo);
+      expect(display.warn).not.toHaveBeenCalled();
+    });
+
+    it('preserves accepted extras and history when replacing an early key exceeds the budget', () => {
+      vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+      const history = createHistory(vi.fn());
+      userContext = new UserContext(hooks, history);
+      userContext.setContext({ id: 'customer-1', extraInfo: { first: 'old', second: 'kept' } });
+      userContext.addExtraInfo({ first: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT + 1), third: 'new' });
+      expect(userContext.getInfo()).toEqual({
+        id: 'customer-1',
+        extraInfo: { first: 'old', second: 'kept', third: 'new' },
+      });
+      expect(history.closeAndAdd).toHaveBeenLastCalledWith(
+        { id: 'customer-1', first: 'old', second: 'kept', third: 'new' },
+        expect.any(Number)
+      );
+    });
+
+    it('keeps later extras when an earlier extra does not fit on set', () => {
+      vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+      userContext.setContext({
+        id: 'customer-1',
+        extraInfo: {
+          huge: { nested: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT + 1) },
+          after: 'kept',
+          nullable: null,
+        },
+      });
+      expect(userContext.getInfo()?.extraInfo).toEqual({ after: 'kept', nullable: null });
+    });
+
+    it('stores bounded extras separately from identity and shares them across event types', () => {
+      const warning = vi.mocked(display.warn);
+      userContext.setContext({
+        id: 'customer-1',
+        name: 'Customer',
+        extraInfo: { huge: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT + 1) },
+      });
+      expect(userContext.getInfo()).toEqual({ id: 'customer-1', name: 'Customer' });
+      expect(triggerRum()).toMatchObject({ usr: { id: 'customer-1', name: 'Customer' } });
+      expect(hooks.triggerLogs({ startTime: T0, source: EventSource.RENDERER })).toEqual({
+        usr: { id: 'customer-1', name: 'Customer' },
+      });
+      expect(triggerSpan()).toEqual({ meta: { 'usr.id': 'customer-1', 'usr.name': 'Customer' } });
+      expect(warning).toHaveBeenCalledOnce();
+    });
+
+    it('bounds accumulated extras and sanitizes cycles before storing them', () => {
+      vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      userContext.setContext({ id: 'customer-1', extraInfo: { cyclic, first: 'x'.repeat(120_000) } });
+      userContext.addExtraInfo({ second: 'x'.repeat(120_000), id: 'spoofed' });
+      expect(userContext.getInfo()?.id).toBe('customer-1');
+      expect(userContext.getInfo()?.extraInfo?.second).toBeUndefined();
+      expect(() => JSON.stringify(userContext.getInfo())).not.toThrow();
+      userContext.addExtraInfo({ first: null, after: 'kept' });
+      expect(userContext.getInfo()?.extraInfo).toMatchObject({ after: 'kept' });
+      expect(userContext.getInfo()?.extraInfo).not.toHaveProperty('first');
+    });
   });
 
   describe('when user is not set', () => {
@@ -53,12 +261,12 @@ describe('UserContext', () => {
       });
     });
 
-    it('skips non-serializable extraInfo values without throwing', () => {
+    it('converts non-serializable extraInfo values before adding span metadata', () => {
       userContext.setContext({ id: 'user-1', extraInfo: { plan: 'premium', count: BigInt(1) } });
 
       expect(() => triggerSpan()).not.toThrow();
       expect(triggerSpan()).toEqual({
-        meta: { 'usr.id': 'user-1', 'usr.plan': 'premium' },
+        meta: { 'usr.id': 'user-1', 'usr.plan': 'premium', 'usr.count': '[BigInt] 1' },
       });
     });
 
@@ -214,6 +422,20 @@ describe('UserContext', () => {
   });
 
   describe('setUserInfo', () => {
+    it.each([{}, { name: 'Replacement' }])('keeps the user and history when the id is oversized (%j)', (fields) => {
+      vi.spyOn(browserDisplay, 'warn').mockImplementation(() => undefined);
+      const history = createHistory(vi.fn());
+      userContext = new UserContext(hooks, history);
+      userContext.setUserInfo({ id: 'original', name: 'Original' });
+      userContext.setUserInfo({ ...fields, id: 'x'.repeat(SANITIZE_DEFAULT_MAX_CHARACTER_COUNT + 1) });
+      expect(userContext.getInfo()).toEqual({ id: 'original', name: 'Original' });
+      expect(history.closeAndAdd).toHaveBeenCalledOnce();
+      expect(history.closeActive).not.toHaveBeenCalled();
+      expect(display.warn).toHaveBeenCalledExactlyOnceWith(
+        'The property "id" of user exceeds the context size limit; the context will not be updated.'
+      );
+    });
+
     it('sets the user when an id is provided', () => {
       userContext.setUserInfo({ id: 'user-1', name: 'Alice' });
 
@@ -316,12 +538,12 @@ describe('UserContext', () => {
   });
 });
 
-function createHistory(find: ContextHistory['find']): ContextHistory {
+function createHistory(find: ContextHistory['find']) {
   return {
     add: vi.fn(),
     closeActive: vi.fn(),
     closeAndAdd: vi.fn(),
     pruneAndPersist: vi.fn(),
     find,
-  };
+  } satisfies ContextHistory;
 }
