@@ -135,7 +135,7 @@ __metadata:
     json-schema-to-typescript: "bcaudan/json-schema-to-typescript#bcaudan/add-readonly-support"
     lint-staged: "npm:17.7.0"
     playwright: "npm:1.65.2"
-    pnpm: "npm:10.22.0"
+    pnpm: "npm:12.29.0"
     prettier: "npm:3.10.2"
     rollup: "npm:4.70.0"
     rollup-plugin-dts: "npm:6.5.1"
@@ -510,6 +510,118 @@ __metadata:
   bin:
     playwright: cli.js
   checksum: 10c0/2f81480327d251b20bc25c5cf2893cc7811f8247fbfde1c72ab5c4ae8ac18a206131c125563ca84dbd6eb363f11ea6cf0e199740d62b776ceee66f2c93c01676
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.android-arm64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.android-arm64@npm:12.29.0"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.android-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.android-x64@npm:12.29.0"
+  conditions: os=android & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.darwin-arm64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.darwin-arm64@npm:12.29.0"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.darwin-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.darwin-x64@npm:12.29.0"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.freebsd-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.freebsd-x64@npm:12.29.0"
+  conditions: os=freebsd & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-arm64-musl@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-arm64-musl@npm:12.29.0"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-arm64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-arm64@npm:12.29.0"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-loong64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-loong64@npm:12.29.0"
+  conditions: os=linux & cpu=loong64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-ppc64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-ppc64@npm:12.29.0"
+  conditions: os=linux & cpu=ppc64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-riscv64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-riscv64@npm:12.29.0"
+  conditions: os=linux & cpu=riscv64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-s390x@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-s390x@npm:12.29.0"
+  conditions: os=linux & cpu=s390x & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-x64-musl@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-x64-musl@npm:12.29.0"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.linux-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.linux-x64@npm:12.29.0"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.netbsd-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.netbsd-x64@npm:12.29.0"
+  conditions: os=netbsd & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.win32-arm64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.win32-arm64@npm:12.29.0"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@pnpm/exe.win32-x64@npm:12.29.0":
+  version: 12.29.0
+  resolution: "@pnpm/exe.win32-x64@npm:12.29.0"
+  conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
@@ -3260,15 +3372,66 @@ __metadata:
   languageName: node
   linkType: hard
 
-"pnpm@npm:10.22.0":
-  version: 10.22.0
-  resolution: "pnpm@npm:10.22.0"
+"pnpm@npm:12.29.0":
+  version: 12.29.0
+  resolution: "pnpm@npm:12.29.0"
   dependencies:
+    "@pnpm/exe.android-arm64": "npm:12.29.0"
+    "@pnpm/exe.android-x64": "npm:12.29.0"
+    "@pnpm/exe.darwin-arm64": "npm:12.29.0"
+    "@pnpm/exe.darwin-x64": "npm:12.29.0"
+    "@pnpm/exe.freebsd-x64": "npm:12.29.0"
+    "@pnpm/exe.linux-arm64": "npm:12.29.0"
+    "@pnpm/exe.linux-arm64-musl": "npm:12.29.0"
+    "@pnpm/exe.linux-loong64": "npm:12.29.0"
+    "@pnpm/exe.linux-ppc64": "npm:12.29.0"
+    "@pnpm/exe.linux-riscv64": "npm:12.29.0"
+    "@pnpm/exe.linux-s390x": "npm:12.29.0"
+    "@pnpm/exe.linux-x64": "npm:12.29.0"
+    "@pnpm/exe.linux-x64-musl": "npm:12.29.0"
+    "@pnpm/exe.netbsd-x64": "npm:12.29.0"
+    "@pnpm/exe.win32-arm64": "npm:12.29.0"
+    "@pnpm/exe.win32-x64": "npm:12.29.0"
     node-gyp: "npm:latest"
+  dependenciesMeta:
+    "@pnpm/exe.android-arm64":
+      optional: true
+    "@pnpm/exe.android-x64":
+      optional: true
+    "@pnpm/exe.darwin-arm64":
+      optional: true
+    "@pnpm/exe.darwin-x64":
+      optional: true
+    "@pnpm/exe.freebsd-x64":
+      optional: true
+    "@pnpm/exe.linux-arm64":
+      optional: true
+    "@pnpm/exe.linux-arm64-musl":
+      optional: true
+    "@pnpm/exe.linux-loong64":
+      optional: true
+    "@pnpm/exe.linux-ppc64":
+      optional: true
+    "@pnpm/exe.linux-riscv64":
+      optional: true
+    "@pnpm/exe.linux-s390x":
+      optional: true
+    "@pnpm/exe.linux-x64":
+      optional: true
+    "@pnpm/exe.linux-x64-musl":
+      optional: true
+    "@pnpm/exe.netbsd-x64":
+      optional: true
+    "@pnpm/exe.win32-arm64":
+      optional: true
+    "@pnpm/exe.win32-x64":
+      optional: true
   bin:
-    pnpm: bin/pnpm.cjs
-    pnpx: bin/pnpx.cjs
-  checksum: 10c0/7cac6bfe787a87bbe56caa86dd3badd1c04c3b78cbe840f1c34ec5bf807e39cd7f4eeaa891699940398de9f17b7a49e1f7ae7f475148d035ab52fed0f0afcb06
+    pn: pn
+    pnpm: pnpm
+    pnpx: pnpx
+    pnx: pnx
+  checksum: 10c0/a2bf50fd021cc2ae7f2f0af7ed35648926978ecc9d9d36a2a81099ca66d6b586c4da629cdab0db0daab08a25c03eb352a108ac16aa421ef3ce094e73e3f7913c
   languageName: node
   linkType: hard
 
