@@ -413,6 +413,34 @@ stopDurationVital('document.open', {
 
 Times passed to the API are in milliseconds. Use `vitalKey` to measure overlapping durations with the same name; it identifies the measurement but is not included in the event. A measurement must be started and stopped in the same process. In renderer processes, use the equivalent `@datadog/browser-rum` APIs directly.
 
+### Feature Flag Tracking
+
+Record the results of feature flag evaluations to correlate rollouts with RUM errors:
+
+```ts
+import { addFeatureFlagEvaluations } from '@datadog/electron-sdk';
+
+// After awaiting init(), report the values returned by your application's flag provider.
+addFeatureFlagEvaluations({ new_search: true, checkout_variant: 'B' });
+```
+
+Each batch is merged into the current evaluations, replacing the value for a repeated key and keeping the other keys. Pass a one-entry object for a single flag. Each accepted batch persists the flag history once and emits one view update. Invalid keys are reported and ignored; an empty batch is a no-op.
+
+Evaluations appear in `feature_flags` on main-process views and errors. The latest value for each key is kept for the current main-process view (one per session) and cleared at session expiry. Calls before initialization or without an active session are ignored. Flag history is retained on disk for recovered crash reports, like user and account context.
+
+To also attach evaluations to main-process network resources or vitals, opt in at initialization:
+
+```ts
+await init({
+  ...configuration,
+  trackFeatureFlagsForEvents: ['resource', 'vital'],
+});
+```
+
+`trackFeatureFlagsForEvents` defaults to `[]` and accepts `'resource'` and `'vital'`. Views and errors always include evaluations. Invalid entries are reported and ignored. Non-array values other than `null` or `undefined` are reported and fall back to `[]` without aborting initialization.
+
+In renderers, use `datadogRum.addFeatureFlagEvaluation(key, value)` from `@datadog/browser-rum`. Each renderer keeps its own view-scoped evaluations; main-process evaluations are not shared with windows. The Electron API records values from any flag provider; it does not fetch or evaluate flags. See [RUM Feature Flag Tracking](https://docs.datadoghq.com/real_user_monitoring/feature_flag_tracking/setup/) for provider integrations.
+
 ### Global Context
 
 Attach custom attributes from the main process to all subsequent RUM events, including renderer events.

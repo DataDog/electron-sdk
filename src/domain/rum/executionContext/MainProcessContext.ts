@@ -18,6 +18,8 @@ import { setInterval, clearInterval } from '../../telemetry';
 import { FakeViewContext } from './FakeViewContext';
 import { DiskValueHistory } from '../../../tools/DiskValueHistory';
 import { PROCESS_UPDATE_INTERVAL } from './executionContext.constants';
+import { FeatureFlagContext } from '../FeatureFlagContext';
+import type { FeatureFlagsForEvents } from '../../../config';
 
 export const MAIN_EXECUTION_CONTEXT_HISTORY_FILE_NAME = '_dd_execution_context_history';
 
@@ -37,12 +39,14 @@ interface MainProcessState {
 
 /**
  * Owns a fake main-process view and execution context for each tracked RUM session.
- * Both histories close on session expiry. Each tracked session gets a fresh execution_context.id, while the emitted
+ * All three histories close on session expiry. Each tracked session gets a fresh execution_context.id, while the emitted
  * execution_context event's instance_id is always the OS process pid, constant across every session
  * the process lives through. Also registers the format hooks that tag every other main-process RUM
  * event, log and span with the execution context active at that event's timestamp, backed by a
  * disk-persisted history so a crash file replayed from a previous run still resolves to the
  * context that was active when the crash happened.
+ * Also owns the feature-flag context, opening and closing its history with the view and emitting
+ * one view update per accepted batch of evaluations.
  */
 export class MainProcessContext {
   private state: MainProcessState | undefined;
@@ -53,13 +57,15 @@ export class MainProcessContext {
     private readonly eventManager: EventManager,
     private readonly fakeViewContext: FakeViewContext,
     private readonly mainHistory: DiskValueHistory<MainExecutionContextDiskEntry>,
+    private readonly featureFlagContext: FeatureFlagContext,
     private readonly sessionManager: SessionManager
   ) {}
 
   static async start(
     eventManager: EventManager,
     hooks: FormatHooks,
-    sessionManager: SessionManager
+    sessionManager: SessionManager,
+    trackFeatureFlagsForEvents: readonly FeatureFlagsForEvents[] = []
   ): Promise<MainProcessContext> {
     const fakeViewContext = await FakeViewContext.init(hooks);
     const filePath = path.join(app.getPath('userData'), MAIN_EXECUTION_CONTEXT_HISTORY_FILE_NAME);
@@ -67,7 +73,14 @@ export class MainProcessContext {
       filePath,
       expireDelay: SESSION_TIME_OUT_DELAY,
     });
-    const context = new MainProcessContext(eventManager, fakeViewContext, mainHistory, sessionManager);
+    const featureFlagContext = await FeatureFlagContext.init(hooks, trackFeatureFlagsForEvents);
+    const context = new MainProcessContext(
+      eventManager,
+      fakeViewContext,
+      mainHistory,
+      featureFlagContext,
+      sessionManager
+    );
 
     const getExecutionContext = (startTime: TimeStamp) => {
       const entry = mainHistory.find(startTime);
@@ -117,21 +130,34 @@ export class MainProcessContext {
     this.lifecycleSubscription.unsubscribe();
   }
 
+  getApi() {
+    return {
+      addFeatureFlagEvaluations: (evaluations: Record<string, unknown>): void => {
+        const state = this.state;
+        if (!state || !this.featureFlagContext.addEvaluations(evaluations)) return;
+        state.documentVersion++;
+        this.emitViewEvent(state, true);
+      },
+    };
+  }
+
   private startState(): void {
     // Close a previous run's active histories even if this session is not tracked.
     const startTime = timeStampNow();
     this.fakeViewContext.close(startTime);
     this.mainHistory.closeActive(startTime);
+    this.featureFlagContext.closeView(startTime);
 
     const sessionId = this.sessionManager.getTrackedSessionId(startTime);
     if (!sessionId) return;
 
-    // Both histories share one timestamp so their events can resolve each other.
+    // All three histories share one timestamp so events resolve the same session state.
     const executionContextId = generateUUID();
     const state: MainProcessState = { sessionId, executionContextId, startTime, documentVersion: 1 };
     this.state = state;
     this.fakeViewContext.add(sessionId, startTime);
     this.mainHistory.add({ id: executionContextId, type: 'main-process' }, startTime);
+    this.featureFlagContext.startView(startTime);
 
     this.emitViewEvent(state, true);
     this.emitExecutionContextEvent(state);
@@ -142,12 +168,13 @@ export class MainProcessContext {
     this.clearHeartbeat();
     const state = this.state;
     if (!state) return;
-    // Close both histories at the exact same instant (same reasoning as startState's shared
+    // Close all three histories at the exact same instant (same reasoning as startState's shared
     // startTime): otherwise main-process telemetry timestamped in the gap before the next
     // SESSION_RENEW would still resolve to this now-expired state.
     const endTime = timeStampNow();
     this.fakeViewContext.close(endTime);
     this.mainHistory.closeActive(endTime);
+    this.featureFlagContext.closeView(endTime);
     state.documentVersion++;
     this.emitViewEvent(state, false);
     this.emitExecutionContextEvent(state);
