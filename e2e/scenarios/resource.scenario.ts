@@ -1,7 +1,8 @@
 import { join } from 'node:path';
+import type { ElectronApplication } from '@playwright/test';
 import { test, expect, e2eAppDirectory } from '../lib/helpers';
 import type { RumResourceEvent } from '@datadog/electron-sdk';
-import { byMessageResource, isMainProcessEvent, Span } from '../lib/intake';
+import { byMessageResource, isBridgeView, isMainProcessEvent, Span, type Intake } from '../lib/intake';
 import { MainPage } from '../lib/mainPage';
 import { SLOW_RESPONSE_DELAY_MS } from '../lib/testServer';
 
@@ -124,6 +125,9 @@ test('does not emit a resource event for SDK intake traffic', async ({ mainPage,
 
 const UUID_REGEX = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const HANDLER_DELAY_MS = 100;
+const CONCURRENT_CALLS = 50;
+// Pages that aren't cross-origin isolated round `performance.now()` to 100 µs: 1 ms covers it at both ends of a call.
+const RENDERER_CLOCK_TOLERANCE_NS = 1e6;
 
 test.describe('IPC resources', () => {
   test.use({ ipcResourcesEnabled: true });
@@ -252,15 +256,128 @@ test.describe('IPC resources', () => {
     });
     expect(resourceEvents).toHaveLength(1);
   });
-});
 
-test('reports no IPC resource by default', async ({ electronApp, mainPage, intake }) => {
-  await electronApp.evaluate(({ ipcMain }) => {
-    ipcMain.handle('e2e:settings', () => 'value');
+  test.describe('with the Electron plugin', () => {
+    test.use({ rumBrowserSdk: {}, electronPluginEnabled: true });
+
+    for (const target of ['the main window', 'a window without sandbox and context isolation'] as const) {
+      test(`pairs a renderer invoke with the handler call it triggers, in ${target}`, async ({
+        electronApp,
+        mainPage,
+        intake,
+      }) => {
+        await electronApp.evaluate(({ ipcMain }, delay) => {
+          ipcMain.handle('e2e:settings', () => new Promise((resolve) => setTimeout(() => resolve('value'), delay)));
+        }, HANDLER_DELAY_MS);
+        const page = target === 'the main window' ? mainPage : await openMainPageWithoutIsolation(electronApp);
+
+        expect(await page.invoke('e2e:settings')).toEqual({ result: 'value' });
+        await page.flushTransport();
+
+        const { sources, destinations } = await readCallSides(intake, 'e2e:settings');
+        expect(sources).toHaveLength(1);
+        expect(destinations).toHaveLength(1);
+        const [{ body: source }] = sources;
+        const [{ body: destination }] = destinations;
+        expect(source.resource.message).toEqual({
+          id: destination.resource.message!.id,
+          role: 'source',
+          api: 'invoke',
+          is_error: false,
+        });
+        expect(source.resource.duration).toBeGreaterThanOrEqual(
+          destination.resource.duration! - RENDERER_CLOCK_TOLERANCE_NS
+        );
+        expect(isMainProcessEvent(sources[0])).toBe(false);
+      });
+    }
+
+    test('pairs overlapping invokes on a channel with their own handler calls', async ({
+      electronApp,
+      mainPage,
+      intake,
+    }) => {
+      await electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.handle('e2e:delayed', (_event, delay: number) => new Promise((resolve) => setTimeout(resolve, delay)));
+      });
+      // Handler delays 20 ms apart: in any wrong pairing, some source would be shorter than the handler call it got.
+      const delays = Array.from({ length: CONCURRENT_CALLS }, (_, index) => index * 20);
+
+      await mainPage.invokeConcurrently('e2e:delayed', delays);
+      await mainPage.flushTransport();
+
+      const { sources, destinations } = await readCallSides(intake, 'e2e:delayed');
+      expect(sources).toHaveLength(CONCURRENT_CALLS);
+      expect(destinations).toHaveLength(CONCURRENT_CALLS);
+      const durationById = new Map(
+        destinations.map(({ body }) => [body.resource.message!.id, body.resource.duration!])
+      );
+      expect(durationById.size).toBe(CONCURRENT_CALLS);
+      expect(new Set(sources.map(({ body }) => body.resource.message!.id))).toEqual(new Set(durationById.keys()));
+      for (const { body } of sources) {
+        expect(body.resource.duration).toBeGreaterThanOrEqual(
+          durationById.get(body.resource.message!.id)! - RENDERER_CLOCK_TOLERANCE_NS
+        );
+      }
+    });
+
+    test('flags the renderer side of a call whose handler rejects', async ({ electronApp, mainPage, intake }) => {
+      await electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.handle('e2e:failing', () => Promise.reject(new Error('handler failed')));
+      });
+
+      expect(await mainPage.invoke('e2e:failing')).toEqual({ error: expect.stringContaining('handler failed') });
+      await mainPage.flushTransport();
+
+      const { sources, destinations } = await readCallSides(intake, 'e2e:failing');
+      expect(sources.map(({ body }) => body.resource.message)).toEqual([
+        { id: destinations[0].body.resource.message!.id, role: 'source', api: 'invoke', is_error: true },
+      ]);
+    });
   });
-
-  expect(await mainPage.invoke('e2e:settings')).toEqual({ result: 'value' });
-  await mainPage.flushTransport();
-
-  await intake.assertNoNewEvents('resource');
 });
+
+test.describe('by default, with the Electron plugin', () => {
+  test.use({ rumBrowserSdk: {}, electronPluginEnabled: true });
+
+  test('reports no IPC resource', async ({ electronApp, mainPage, intake }) => {
+    await electronApp.evaluate(({ ipcMain }) => {
+      ipcMain.handle('e2e:settings', () => 'value');
+    });
+
+    expect(await mainPage.invoke('e2e:settings')).toEqual({ result: 'value' });
+    await mainPage.flushTransport();
+
+    // The page's Browser SDK runs, with the plugin.
+    await intake.getEventsByType('view', { predicate: isBridgeView });
+    await intake.assertNoNewEvents('resource', { predicate: ({ body }) => body.resource.url === 'e2e:settings' });
+  });
+});
+
+/** Opens the main window's page in a window whose preloads share its world: no sandbox, no context isolation. */
+async function openMainPageWithoutIsolation(electronApp: ElectronApplication): Promise<MainPage> {
+  const [page] = await Promise.all([
+    electronApp.waitForEvent('window'),
+    electronApp.evaluate(
+      ({ BrowserWindow }, { preload, html }) => {
+        const win = new BrowserWindow({
+          show: false,
+          webPreferences: { preload, contextIsolation: false, sandbox: false },
+        });
+        void win.loadFile(html);
+      },
+      { preload: join(e2eAppDirectory, 'dist/preload.js'), html: join(e2eAppDirectory, 'dist/main-window.html') }
+    ),
+  ]);
+  await page.waitForLoadState('load');
+  return new MainPage(page);
+}
+
+/** Waits for the resources of the IPC calls on `channel`, split into the renderers' and the main process's. */
+async function readCallSides(intake: Intake, channel: string) {
+  const resourceEvents = await intake.getSettledEventsByType('resource', { predicate: byMessageResource(channel) });
+  return {
+    sources: resourceEvents.filter(({ body }) => body.resource.message?.role === 'source'),
+    destinations: resourceEvents.filter(({ body }) => body.resource.message?.role === 'destination'),
+  };
+}

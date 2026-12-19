@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { init } from './index';
 import { SessionManager } from './domain/session';
 import { addError, stopTelemetry } from './domain/telemetry';
-import { getBridgeConfig } from './common';
+import { getBridgeOptions } from './common';
 import { EventKind, EventTrack, type ServerEvent } from './event';
 import { createTestConfiguration } from './mocks.specUtil';
 import type { TrackingConsent } from './domain/tracking-consent';
@@ -78,11 +78,11 @@ it('starts the session manager under the init option', async () => {
   expect(consentAtSessionStart).toBe('not-granted');
 });
 
-it('publishes no bridge config before the session manager starts', async () => {
+it('publishes no bridge options before the session manager starts', async () => {
   createBatchManager.mockResolvedValue({ post: vi.fn() });
-  let bridgeConfigAtSessionStart: ReturnType<typeof getBridgeConfig> | undefined;
+  let bridgeOptionsAtSessionStart: ReturnType<typeof getBridgeOptions> | undefined;
   vi.spyOn(SessionManager, 'start').mockImplementation(() => {
-    bridgeConfigAtSessionStart = getBridgeConfig();
+    bridgeOptionsAtSessionStart = getBridgeOptions();
     return Promise.reject(new Error('stop before collection'));
   });
 
@@ -90,5 +90,5 @@ it('publishes no bridge config before the session manager starts', async () => {
     'stop before collection'
   );
   // A page loaded during the earlier awaits must not send what the previous launch's consent and session would judge.
-  expect(bridgeConfigAtSessionStart).toBeNull();
+  expect(bridgeOptionsAtSessionStart).toBeNull();
 });
