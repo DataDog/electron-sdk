@@ -55,12 +55,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@datadog/datadog-ci@npm:5.29.0":
-  version: 5.29.0
-  resolution: "@datadog/datadog-ci@npm:5.29.0"
+"@datadog/datadog-ci@npm:5.30.0":
+  version: 5.30.0
+  resolution: "@datadog/datadog-ci@npm:5.30.0"
   bin:
     datadog-ci: dist/bundle.js
-  checksum: 10c0/caac45c748d3684efb91d724f0e710f2b686cd0fe8dc6165b71ac784ddc106a15962dcfe7af8d54828f33269ed8d44c4881df73fd92adc1af1dddf37fd0a248d
+  checksum: 10c0/fc62085ff41010a08eecb3526001e6d061cc5af1211e7dd7f78f1fdbd09b093005706f73d4317fff2b78425fd63f70a89c12bf58fa20ed41bc55c9e5017ebd82
   languageName: node
   linkType: hard
 
@@ -307,14 +307,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@playwright/test@npm:1.65.2":
-  version: 1.65.2
-  resolution: "@playwright/test@npm:1.65.2"
+"@playwright/test@npm:1.66.0":
+  version: 1.66.0
+  resolution: "@playwright/test@npm:1.66.0"
   dependencies:
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
   bin:
     playwright: cli.js
-  checksum: 10c0/2f81480327d251b20bc25c5cf2893cc7811f8247fbfde1c72ab5c4ae8ac18a206131c125563ca84dbd6eb363f11ea6cf0e199740d62b776ceee66f2c93c01676
+  checksum: 10c0/506a1a4d4edced164783399aa92238cd71bca78ad8d420f29c2cdb4708ca670709e87f3ba31902fb9fc018060170d3fb0afc3e809531295cbdb92812ad853433
   languageName: node
   linkType: hard
 
@@ -371,12 +371,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:25.9.12":
-  version: 25.9.12
-  resolution: "@types/node@npm:25.9.12"
+"@types/node@npm:25.9.13":
+  version: 25.9.13
+  resolution: "@types/node@npm:25.9.13"
   dependencies:
     undici-types: "npm:>=7.24.0 <7.24.7"
-  checksum: 10c0/ee2c1c00f70254af5a0e2d5dbf7f4a90b28fe21ee7c7b00d4d3f9c3d1634e41bcd4fd1b7819acf75ee3dbc9c5ca5c5d6784cd9dda8d992fc34f2a9d6a2cec71b
+  checksum: 10c0/a87a63d8edf3575f6a9f969e571b46f525c26a98fa37550da8072b1657bee4f9e05a006d6f5d416fbc22787aabba3b28a69b0f3bcabd9f14722c8be383d04ea5
   languageName: node
   linkType: hard
 
@@ -516,12 +516,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"chokidar@npm:6.0.0":
-  version: 6.0.0
-  resolution: "chokidar@npm:6.0.0"
+"chokidar@npm:6.0.1":
+  version: 6.0.1
+  resolution: "chokidar@npm:6.0.1"
   dependencies:
     readdirp: "npm:^5.1.1"
-  checksum: 10c0/75651391e81b0cf7efa8ec373b68afaf1ad13283e8cae01737976bd0ff72fcb5afac75942ac3c07393d414269737229eb7648d74d32a1373764ecd0711b626b9
+  checksum: 10c0/ee86c3ff04447f367a59f9b2233f2d3940d53a3a634c4e48a681df0d7829b957dfe2d7b60328bea5553eb763a2a8785aa67f8b65ee70a085fe60050068dd3b7a
   languageName: node
   linkType: hard
 
@@ -728,11 +728,11 @@ __metadata:
   dependencies:
     "@datadog/browser-logs": "npm:7.19.0"
     "@datadog/browser-rum": "npm:7.19.0"
-    "@datadog/datadog-ci": "npm:5.29.0"
+    "@datadog/datadog-ci": "npm:5.30.0"
     "@datadog/electron-sdk": "portal:.."
-    "@playwright/test": "npm:1.65.2"
-    "@types/node": "npm:25.9.12"
-    chokidar: "npm:6.0.0"
+    "@playwright/test": "npm:1.66.0"
+    "@types/node": "npm:25.9.13"
+    chokidar: "npm:6.0.1"
     concurrently: "npm:10.1.0"
     electron: "npm:41.1.0"
     electron-reloader: "npm:1.2.3"
@@ -1399,23 +1399,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright-core@npm:1.65.2"
+"playwright-core@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright-core@npm:1.66.0"
   bin:
     playwright-core: cli.js
-  checksum: 10c0/046623f10fcc617d85c363e0d5279bac2dba6929fe168c9ef468ca9a19acded9bb9dcb3281750820446ca2c247d89bcb224e2e6fc522187079d177e0ecf94fef
+  checksum: 10c0/10db7b6261ce140aed0be988c7d461e7c07b3d280f3a1c8b2c08c9fc8adb95ac3b4a211c6a43be1b84f2f373c9fff6a7d43c7df90dd08ae60dc2bdef99a1af5d
   languageName: node
   linkType: hard
 
-"playwright@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright@npm:1.65.2"
+"playwright@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright@npm:1.66.0"
   dependencies:
-    playwright-core: "npm:1.65.2"
+    playwright-core: "npm:1.66.0"
   bin:
     playwright: cli.js
-  checksum: 10c0/ba310775eafdc811a7c9c86c30eb058b3b062d6748618ebcef195d84ceb74dd7e4816f7162b7b61a06467d185f8d3ee144895fc9f28e30104c671d0b996954f4
+  checksum: 10c0/5d1747bb6f1a51cd0b684ee2f9cdd78c4146e166a9e2619066c66b14fbfc76d15faa4bd744c02ca16a3a9d4e4c39c1541e1d6cc84c37116dbaf25d6c68678932
   languageName: node
   linkType: hard
 
