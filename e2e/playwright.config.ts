@@ -12,7 +12,7 @@ const INTEGRATION_MODES = ['dev', 'packaged'] as const;
 
 export type IntegrationApp = (typeof INTEGRATION_APPS)[number];
 export type IntegrationMode = (typeof INTEGRATION_MODES)[number];
-export type IntegrationVariant = null | 'plugin-copy';
+export type IntegrationVariant = null | 'plugin-copy' | 'pnpm-plugin-copy';
 
 export default defineConfig<IntegrationFixtures>({
   timeout: 60000, // Integration scenarios include app startup and event propagation.
@@ -48,5 +48,11 @@ export default defineConfig<IntegrationFixtures>({
       testMatch: '**/*.scenario.ts',
       use: { app, mode: 'packaged' as const, variant: 'plugin-copy' as const },
     })),
+    {
+      name: 'electron-builder-vite-pnpm-plugin-copy',
+      testDir: './integration/scenarios',
+      testMatch: '**/*.scenario.ts',
+      use: { app: 'electron-builder-vite', mode: 'dev' as const, variant: 'pnpm-plugin-copy' as const },
+    },
   ],
 });

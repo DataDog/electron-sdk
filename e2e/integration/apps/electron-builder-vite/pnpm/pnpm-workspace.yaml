@@ -1,0 +1,5 @@
+nodeLinker: isolated
+hoist: false
+autoInstallPeers: false
+allowBuilds:
+  electron: true

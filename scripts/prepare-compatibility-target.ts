@@ -5,6 +5,7 @@ import { downloadArtifact } from '@electron/get';
 import { command } from './lib/command.ts';
 import { printLog, runMain } from './lib/executionUtils.ts';
 import { RetryingFetchDownloader } from './lib/retryingFetchDownloader.ts';
+import { preparePnpmIntegration } from './lib/pnpmIntegration.ts';
 import {
   getCompatibilityTarget,
   getGeneratedTargetRoot,
@@ -70,6 +71,7 @@ runMain(async () => {
     const script = app.destination === 'e2e-app' ? 'build' : 'package';
     command`yarn ${script}`.withCurrentWorkingDirectory(destination).withEnvironment(environment).withLogs().run();
   }
+  await preparePnpmIntegration(target);
   fs.writeFileSync(
     path.join(generated, 'metadata.json'),
     JSON.stringify(

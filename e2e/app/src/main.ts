@@ -70,6 +70,8 @@ import {
   type UserInfo,
   type AccountInfo,
   type InitConfiguration,
+  type RumBeforeSend,
+  type LogBeforeSend,
   type TrackingConsent,
 } from '@datadog/electron-sdk';
 
@@ -80,14 +82,14 @@ let rendererHttpServer: http.Server | null = null;
 
 const noop = () => undefined;
 
-type BeforeSendRum = NonNullable<InitConfiguration['beforeSendRum']>;
-
 const e2eControls: {
-  beforeSendRum: BeforeSendRum;
+  beforeSendRum: RumBeforeSend;
+  beforeSendLog: LogBeforeSend;
   init?: () => Promise<void>;
   openWindow?: () => void;
 } = {
   beforeSendRum: () => true,
+  beforeSendLog: () => true,
 };
 
 (globalThis as Record<string, unknown>).__ddE2E = e2eControls;
@@ -460,6 +462,9 @@ function getConfiguration(): InitConfiguration {
     const config = JSON.parse(process.env.DD_ELECTRON_SDK_CONFIG) as InitConfiguration;
     if (process.env.DD_E2E_BEFORE_SEND_RUM === '1') {
       config.beforeSendRum = (event, context) => e2eControls.beforeSendRum(event, context);
+    }
+    if (process.env.DD_E2E_BEFORE_SEND_LOG === '1') {
+      config.beforeSendLog = (event, context) => e2eControls.beforeSendLog(event, context);
     }
     return config;
   }

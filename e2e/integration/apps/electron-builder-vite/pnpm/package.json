@@ -1,0 +1,25 @@
+{
+  "name": "electron-builder-vite-pnpm",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/plugin-copy/main.js",
+  "integration": {
+    "devMain": "dist/plugin-copy/main.js",
+    "variants": {
+      "pnpm-plugin-copy": {
+        "devMain": "dist/plugin-copy/main.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "vite build -c vite.main.config.ts --mode plugin-copy && vite build -c vite.preload.config.ts --mode plugin-copy && vite build -c vite.renderer.config.ts --mode plugin-copy"
+  },
+  "dependencies": {
+    "@datadog/browser-rum": "7.21.0",
+    "@datadog/electron-sdk": "file:../../../integration-sdk.tgz"
+  },
+  "devDependencies": {
+    "electron": "41.1.0",
+    "vite": "8.4.2"
+  }
+}

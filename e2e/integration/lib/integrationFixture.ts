@@ -1,7 +1,7 @@
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { Intake, registerAppPath } from '../../lib/intake';
 import { TestServer } from '../../lib/testServer';
@@ -11,6 +11,7 @@ import type { InitConfiguration } from '@datadog/electron-sdk';
 
 export function getIntegrationAppDirectory(app: IntegrationApp, variant: IntegrationVariant): string {
   const root = getCompatibilityRun()?.root;
+  if (!root && variant === 'pnpm-plugin-copy') return join(__dirname, '../generated/electron-builder-vite/pnpm');
   return root ? join(root, 'integration-apps', app, variant ?? 'default') : join(__dirname, '../apps', app);
 }
 
@@ -21,6 +22,8 @@ export interface IntegrationFixtures {
   mode: IntegrationMode;
   /** Optional build/package variant for an integration app. */
   variant: IntegrationVariant;
+  /** Launch directory, isolated from the installation for the non-hoisted pnpm variant. */
+  appDirectory: string;
   /** Local HTTP intake server capturing RUM events. */
   intake: Intake;
   /** Local HTTP server used as a controllable destination for outbound requests. */
@@ -35,6 +38,21 @@ export const test = base.extend<IntegrationFixtures>({
   app: ['' as IntegrationApp, { option: true }],
   mode: ['' as IntegrationMode, { option: true }],
   variant: [null, { option: true }],
+
+  appDirectory: async ({ app, variant }, use) => {
+    const source = getIntegrationAppDirectory(app, variant);
+    if (variant !== 'pnpm-plugin-copy') return use(source);
+
+    const isolated = await mkdtemp(join(tmpdir(), 'electron-sdk-pnpm-'));
+    try {
+      // Only plugin output leaves the installation; no packager can fill missing runtime dependencies.
+      await cp(join(source, 'dist'), join(isolated, 'dist'), { recursive: true, verbatimSymlinks: true });
+      await copyFile(join(source, 'package.json'), join(isolated, 'package.json'));
+      await use(isolated);
+    } finally {
+      await rm(isolated, { recursive: true, force: true });
+    }
+  },
 
   intake: [
     // eslint-disable-next-line no-empty-pattern
@@ -62,10 +80,9 @@ export const test = base.extend<IntegrationFixtures>({
     { option: true },
   ],
 
-  electronApp: async ({ app, mode, variant, intake }, use) => {
-    const appDir = getIntegrationAppDirectory(app, variant);
+  electronApp: async ({ appDirectory, mode, variant, intake }, use) => {
     const userDataDir = await mkdtemp(join(tmpdir(), 'electron-sdk-integration-'));
-    const electronApp = await launchApp(appDir, mode, intake, userDataDir, variant);
+    const electronApp = await launchApp(appDirectory, mode, intake, userDataDir, variant);
     await use(electronApp);
     await electronApp.close();
     await rm(userDataDir, { recursive: true, force: true });
@@ -121,8 +138,10 @@ async function launchAppProcess(
   // Dev mode: launch electron directly against the webpack/vite build output.
   // The electron binary is resolved from the app's own node_modules so it matches
   // the app's declared peer dependency version.
+  const installation =
+    variant === 'pnpm-plugin-copy' ? getIntegrationAppDirectory('electron-builder-vite', variant) : appDir;
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const electronPath = require(join(appDir, 'node_modules/electron')) as string;
+  const electronPath = require(join(installation, 'node_modules/electron')) as string;
   const mainScript = findDevMainScript(appDir, variant);
 
   return launchAndAssertVersion({

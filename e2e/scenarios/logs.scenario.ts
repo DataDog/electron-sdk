@@ -2,6 +2,41 @@ import { test, intakeTest, expect, launchAppManually, createUserDataDir, cleanup
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isBridgeView, isMainProcessEvent, isMainProcessTelemetry } from '../lib/intake';
+import type { LogBeforeSend } from '@datadog/electron-sdk';
+
+test.describe('beforeSendLog', () => {
+  test.use({ beforeSendLogEnabled: true });
+
+  test('filters and scrubs both sources after Electron enrichment', async ({ electronApp, mainPage, intake }) => {
+    await electronApp.evaluate(() => {
+      (globalThis as unknown as { __ddE2E: { beforeSendLog: LogBeforeSend } }).__ddE2E.beforeSendLog = (
+        log,
+        { source }
+      ) => {
+        if (log.message === 'discard') return false;
+        log.message = `${source}: redacted`;
+        log.scrubbed_application = log.application_id;
+        delete log.secret;
+        return true;
+      };
+    });
+
+    const bridge = await mainPage.openBridgeFileWindow(electronApp);
+    await mainPage.generateMainLog('discard');
+    await bridge.generateLog('discard');
+    await mainPage.generateMainLog('keep', 'info', { secret: 'main secret' });
+    await bridge.generateLog('keep', { secret: 'renderer secret' });
+    await mainPage.flushTransport();
+
+    const logs = await intake.waitForLogCount(2);
+    expect(logs.map(({ body }) => body.message).sort()).toEqual(['main: redacted', 'renderer: redacted']);
+    for (const { body, ddforward } of logs) {
+      expect(body.scrubbed_application).toBe('e2e-test-app-id');
+      expect(body).not.toHaveProperty('secret');
+      expect(ddforward).toContain(body.message.startsWith('main:') ? 'ddsource=electron' : 'ddsource=browser');
+    }
+  });
+});
 
 test.describe('main-process logs', () => {
   test('keeps main and renderer identity separate while attaching the main error stack and context', async ({
