@@ -21,8 +21,9 @@ export async function preparePnpmIntegration(target?: CompatibilityTarget): Prom
     `electron-sdk-pnpm-${createHash('sha256').update(destination).digest('hex').slice(0, 12)}`
   );
 
-  const pnpmManifest = createRequire(import.meta.url).resolve('pnpm');
-  const pnpm = join(dirname(pnpmManifest), 'bin/pnpm.cjs');
+  const pnpmManifest = createRequire(import.meta.url).resolve('pnpm/package.json');
+  // pnpm keeps this Node.js launcher for Corepack; its package bin is a native binary.
+  const pnpm = join(dirname(pnpmManifest), 'bin/pnpm.mjs');
 
   printLog('\n=== Preparing isolated pnpm plugin-copy integration app ===');
 
