@@ -83,13 +83,17 @@ Integration apps install the SDK from a packed tarball (`e2e/integration/integra
 
 Do **not** use `portal:` or `file:` directory references; only the tarball reflects what is actually published.
 
+Integration apps commit no lockfile: direct dependencies stay pinned, and transitive dependencies resolve on each
+install as in a customer's first install today, so they can't go stale. Transitive releases younger than 7 days are
+held back, except `dd-trace-electron`, which the SDK pins exactly and can adopt as soon as it is released.
+
 ## Isolated pnpm runtime dependencies
 
 `electron-builder-vite-pnpm-plugin-copy` reuses the maintained Vite app sources in a separate
 installation with `nodeLinker: isolated`, `hoist: false`, and `copyRuntimeDependencies: true`.
-Its checked-in [manifest](apps/electron-builder-vite/pnpm/package.json),
-[pnpm configuration](apps/electron-builder-vite/pnpm/pnpm-workspace.yaml), and lockfile live beside the
-app's existing configuration under `apps/electron-builder-vite/pnpm/`.
+Its checked-in [manifest](apps/electron-builder-vite/pnpm/package.json) and
+[pnpm configuration](apps/electron-builder-vite/pnpm/pnpm-workspace.yaml) live beside the app's existing
+configuration under `apps/electron-builder-vite/pnpm/`.
 Its virtual store lives outside the checkout so Node cannot fall back to the SDK repository's
 hoisted development dependencies. The test asserts that the old copier's lookup cannot resolve
 `dc-polyfill` from the installed SDK.
@@ -105,8 +109,7 @@ and reproduced with [Bazel/rules_js](https://github.com/longlho/dd-electron-repr
 
 The setup script copies those files and the shared Vite sources into
 `e2e/integration/generated/electron-builder-vite/pnpm` without rewriting their configuration.
-It passes the temporary virtual-store path to pnpm when installing and refreshes the generated
-lockfile for the current SDK tarball. The checked-in files remain unchanged.
+It passes the temporary virtual-store path to pnpm when installing. The checked-in files remain unchanged.
 The pnpm executable comes from the root development dependency. To rebuild only this variant after
 packing the current SDK into `e2e/integration/integration-sdk.tgz`, run:
 
@@ -117,4 +120,4 @@ yarn test:integration --project=electron-builder-vite-pnpm-plugin-copy
 
 This variant runs in regular integration CI and in every Electron compatibility job on Linux,
 macOS, and Windows. Compatibility preparation uses the target SDK tarball and Electron version
-in a separate installation and virtual store, leaving the checked-in manifest and lockfile unchanged.
+in a separate installation and virtual store, leaving the checked-in manifest unchanged.

@@ -56,11 +56,10 @@
       "enabled": false
     },
     {
-      "description": "Integration apps need integration-sdk.tgz, generated at test time. Use separate branches so every update on them skips artifacts; scripts/install-integration-apps.ts resolves lockfiles during test preparation.",
+      "description": "Integration apps commit no lockfile (see e2e/integration/README.md): keep their updates on separate branches and never generate one.",
       "matchFileNames": ["e2e/integration/apps/**/package.json"],
       "additionalBranchPrefix": "integration-apps-",
-      "skipArtifactsUpdate": true,
-      "lockFileMaintenance": { "enabled": false }
+      "skipArtifactsUpdate": true
     }
   ]
 }

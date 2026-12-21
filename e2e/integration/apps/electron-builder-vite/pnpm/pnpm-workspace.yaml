@@ -3,3 +3,9 @@ hoist: false
 autoInstallPeers: false
 allowBuilds:
   electron: true
+# Align with Renovate's minimumReleaseAge of 7 days (in minutes). Renovate already delays the pinned direct
+# dependencies, and compatibility targets can install a newer Electron prerelease.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - electron
+  - dd-trace-electron
