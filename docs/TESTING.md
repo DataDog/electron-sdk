@@ -9,6 +9,8 @@ Unit and E2E testing strategy and infrastructure.
 - Don't duplicate e2e coverage with an intermediate integration spec, and don't move unit-level edge cases to e2e.
 - Cover third-party behavior that the PR starts relying on (e.g. dd-trace span semantics) with a test, so a dependency
   upgrade can't silently break it.
+- A dependency upgrade needs tests only for the third-party behavior the SDK relies on. Don't test upstream changes
+  the SDK doesn't use, such as dd-trace settings it never sets or documents.
 - Cover every public entry point that the PR's feature touches (e.g. custom context provided through `addError`, not
   only through the context API).
 
