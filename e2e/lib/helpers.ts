@@ -203,11 +203,30 @@ async function launchApp(
   try {
     await assertExpectedElectronVersion(electronApp);
     await registerAppPath(intake, electronApp);
+    failOnShownWindowAtClose(electronApp);
     return electronApp;
   } catch (error) {
     await electronApp.close();
     throw error;
   }
+}
+
+/**
+ * Fails the test when the app showed a window outside debug mode (see `shownWindows` in the e2e app). The check
+ * runs on close so it also covers apps that tests launch and close themselves.
+ */
+function failOnShownWindowAtClose(electronApp: ElectronApplication): void {
+  const close = electronApp.close.bind(electronApp);
+  electronApp.close = async () => {
+    const shownWindows = await electronApp
+      .evaluate(() => (globalThis as unknown as { __ddE2E: { shownWindows: string[] } }).__ddE2E.shownWindows)
+      // The app may already be gone (crash scenarios): nothing left to check.
+      .catch(() => []);
+    await close();
+    if (shownWindows.length > 0) {
+      throw new Error(`The app showed ${shownWindows.join(', ')} outside debug mode: create windows with show: false`);
+    }
+  };
 }
 
 async function waitForWindowLoaded(electronApp: ElectronApplication): Promise<{ window: Page }> {

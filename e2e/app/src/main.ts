@@ -87,12 +87,23 @@ const e2eControls: {
   beforeSendLog: LogBeforeSend;
   init?: () => Promise<void>;
   openWindow?: () => void;
+  shownWindows: string[];
 } = {
   beforeSendRum: () => true,
   beforeSendLog: () => true,
+  shownWindows: [],
 };
 
 (globalThis as Record<string, unknown>).__ddE2E = e2eControls;
+
+// Electron windows are visible by default and Playwright's headless option does not apply to Electron, so a
+// window created without `show: false` pops up on the developer's screen. Record such windows so the e2e
+// fails the test that opened one.
+if (!isDebugMode) {
+  app.on('browser-window-created', (_event, win) => {
+    win.on('show', () => e2eControls.shownWindows.push(`window ${win.id}`));
+  });
+}
 
 function startRendererHttpServer(): Promise<number> {
   return new Promise((resolve) => {
