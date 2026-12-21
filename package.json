@@ -153,7 +153,7 @@
     "yaml": "2.9.1"
   },
   "dependencies": {
-    "dd-trace-electron": "6.23.0"
+    "dd-trace-electron": "6.31.0"
   },
   "peerDependencies": {
     "electron": ">=39"
