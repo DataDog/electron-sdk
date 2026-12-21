@@ -193,7 +193,7 @@ test.describe('IPC resources', () => {
       ({ BrowserWindow }, preload) => {
         BrowserWindow.getAllWindows()[0].webContents.setWindowOpenHandler(() => ({
           action: 'allow',
-          overrideBrowserWindowOptions: { webPreferences: { preload } },
+          overrideBrowserWindowOptions: { show: process.env.PWDEBUG === '1', webPreferences: { preload } },
         }));
       },
       join(e2eAppDirectory, 'dist/preload.js')
