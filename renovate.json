@@ -7,7 +7,14 @@
   "prCreation": "not-pending",
   "schedule": ["every weekend"],
   "postUpdateOptions": ["yarnDedupeHighest"],
-  "lockFileMaintenance": { "enabled": true },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["every weekend"],
+    "branchConcurrentLimit": 0,
+    "prConcurrentLimit": 0,
+    "prHourlyLimit": 0,
+    "minimumReleaseAge": null
+  },
   "prConcurrentLimit": 5,
   "prHourlyLimit": 1,
   "ignorePaths": ["rum-events-format/**", "**/node_modules/**"],
@@ -46,11 +53,6 @@
       "description": "Ignore all packages from the internal Datadog registry",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.ddbuild.io/**"],
-      "enabled": false
-    },
-    {
-      "description": "Wait for a test strategy on Electron versions before updating",
-      "matchPackageNames": ["electron"],
       "enabled": false
     },
     {
