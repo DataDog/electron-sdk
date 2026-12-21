@@ -1,5 +1,5 @@
 nodeLinker: isolated
 hoist: false
 autoInstallPeers: false
-onlyBuiltDependencies:
-  - electron
+allowBuilds:
+  electron: true

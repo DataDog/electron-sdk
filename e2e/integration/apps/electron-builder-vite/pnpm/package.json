@@ -2,7 +2,7 @@
   "name": "electron-builder-vite-pnpm",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "pnpm@10.34.10",
+  "packageManager": "pnpm@12.29.0",
   "main": "dist/plugin-copy/main.js",
   "integration": {
     "devMain": "dist/plugin-copy/main.js",
