@@ -84,8 +84,8 @@ Integration apps install the SDK from a packed tarball (`e2e/integration/integra
 Do **not** use `portal:` or `file:` directory references; only the tarball reflects what is actually published.
 
 Integration apps commit no lockfile: direct dependencies stay pinned, and transitive dependencies resolve on each
-install as in a customer's first install today, so they can't go stale. Transitive releases younger than 7 days are
-held back, except `dd-trace-electron`, which the SDK pins exactly and can adopt as soon as it is released.
+install as in a customer's first install today, so they can't go stale. Releases younger than 7 days are held back,
+except `dd-trace-electron` and the `import-in-the-middle` version it pins, so a tracer security fix can ship right away.
 
 ## Isolated pnpm runtime dependencies
 
