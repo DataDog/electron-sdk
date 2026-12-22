@@ -27,7 +27,7 @@
     "@types/node": "25.9.13",
     "chokidar": "6.0.1",
     "concurrently": "10.1.0",
-    "electron": "41.1.0",
+    "electron": "42.11.16",
     "electron-reloader": "1.2.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
