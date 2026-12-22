@@ -2,7 +2,7 @@
 
 Run the maintained E2E and integration apps against the Electron versions in `config.json`.
 The suite supports Linux, macOS, and Windows. Each run packages the current SDK checkout and prepares isolated
-apps under `generated/<target>/`, leaving the source templates and their lockfiles unchanged.
+apps under `generated/<target>/`, leaving the source templates unchanged.
 
 ```sh
 yarn install --immutable

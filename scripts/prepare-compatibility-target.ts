@@ -6,6 +6,7 @@ import { command } from './lib/command.ts';
 import { printLog, runMain } from './lib/executionUtils.ts';
 import { RetryingFetchDownloader } from './lib/retryingFetchDownloader.ts';
 import { preparePnpmIntegration } from './lib/pnpmIntegration.ts';
+import { resetYarnLockfile } from './lib/yarnProject.ts';
 import {
   getCompatibilityTarget,
   getGeneratedTargetRoot,
@@ -60,6 +61,9 @@ runMain(async () => {
     printLog(`Preparing ${app.destination}`);
     const destination = path.join(generated, app.destination);
     await materializeApp(path.join(root, app.source), destination, target, app.sdk);
+    if (app.source.startsWith('e2e/integration/apps/')) {
+      resetYarnLockfile(destination);
+    }
     const environment = {
       DD_ELECTRON_COPY_RUNTIME_DEPENDENCIES: String(app.variant === 'plugin-copy'),
     };

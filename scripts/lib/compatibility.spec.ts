@@ -42,6 +42,34 @@ it.each(['electron', 'electron-nightly'])(
   }
 );
 
+it('adds the target preapproval to an app config without its own list', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'compatibility-'));
+  const source = path.join(root, 'source');
+  const destination = path.join(root, 'generated');
+  try {
+    await fs.mkdir(source);
+    await fs.writeFile(
+      path.join(source, 'package.json'),
+      JSON.stringify({
+        dependencies: { '@datadog/electron-sdk': 'portal:../..' },
+        devDependencies: { electron: '41.1.0' },
+      })
+    );
+    await fs.writeFile(path.join(source, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
+    await materializeApp(
+      source,
+      destination,
+      { id: 'test', dependency: 'electron', version: '42.0.0' },
+      'file:../sdk.tgz'
+    );
+    expect(await fs.readFile(path.join(destination, '.yarnrc.yml'), 'utf8')).toBe(
+      'nodeLinker: node-modules\n\nnpmPreapprovedPackages:\n  - electron@42.0.0\n'
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 it('generates structured jobs for every platform and preserves failure reporting', () => {
   const config = loadCompatibilityConfig();
   const pipeline = parse(generateCompatibilityCi(config));

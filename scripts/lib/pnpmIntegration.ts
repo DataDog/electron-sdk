@@ -41,7 +41,7 @@ export async function preparePnpmIntegration(target?: CompatibilityTarget): Prom
     await fs.cp(join(source, file), join(destination, file), { recursive: true });
   }
 
-  for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
+  for (const file of ['package.json', 'pnpm-workspace.yaml']) {
     await fs.copyFile(join(source, 'pnpm', file), join(destination, file));
   }
 
@@ -56,7 +56,7 @@ export async function preparePnpmIntegration(target?: CompatibilityTarget): Prom
     await fs.writeFile(manifest, `${JSON.stringify(pkg, null, 2)}\n`);
   }
 
-  // The SDK tarball is rebuilt for each run, so refresh its lockfile integrity in the disposable installation.
+  // The app commits no lockfile, and pnpm uses a frozen lockfile on CI by default.
   command`node ${pnpm} install --no-frozen-lockfile --virtual-store-dir ${virtualStore}`
     .withCurrentWorkingDirectory(destination)
     .withLogs()

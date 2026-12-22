@@ -3,3 +3,10 @@ hoist: false
 autoInstallPeers: false
 allowBuilds:
   electron: true
+# Mirrors the root .yarnrc.yml age gate (7 days, in minutes) and its exemptions, which pnpm does not read.
+# Compatibility targets can also install an Electron prerelease younger than 7 days.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - electron
+  - dd-trace-electron
+  - import-in-the-middle

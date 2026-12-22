@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { command } from './lib/command.ts';
 import { printLog, runMain } from './lib/executionUtils.ts';
 import { preparePnpmIntegration } from './lib/pnpmIntegration.ts';
+import { resetYarnLockfile } from './lib/yarnProject.ts';
 
 const appsDir = path.join(import.meta.dirname, '../e2e/integration/apps');
 const packageOutputDirectories = ['dist', 'out', '.vite', '.webpack'];
@@ -23,17 +24,13 @@ runMain(async () => {
 
   for (const app of apps) {
     const appDir = path.join(appsDir, app);
-    const generatedFiles = ['yarn.lock', '.yarnrc.yml']
-      .filter((fileName) => fs.existsSync(path.join(appDir, fileName)))
-      .map((fileName) => {
-        const filePath = path.join(appDir, fileName);
-        return { filePath, contents: fs.readFileSync(filePath) };
-      });
+    const yarnConfigPath = path.join(appDir, '.yarnrc.yml');
+    const yarnConfig = fs.existsSync(yarnConfigPath) ? fs.readFileSync(yarnConfigPath) : undefined;
 
     try {
       printLog(`\n=== Installing ${app} ===`);
-      // Use --no-immutable because the integration-sdk.tgz is built fresh on every CI run,
-      // so its hash changes and the committed yarn.lock needs to be updated.
+      // Integration apps commit no lockfile, and Yarn enables immutable installs on CI by default.
+      resetYarnLockfile(appDir);
       command`yarn install --no-immutable`.withCurrentWorkingDirectory(appDir).withLogs().run();
 
       printLog(`\n=== Packaging ${app} ===`);
@@ -42,10 +39,10 @@ runMain(async () => {
       }
       command`yarn package`.withCurrentWorkingDirectory(appDir).withLogs().run();
     } finally {
-      // Yarn may update the tarball checksum, lockfile metadata, and compatibility settings
-      // while installing. Preserve the developer's original files after packaging.
-      for (const { filePath, contents } of generatedFiles) {
-        fs.writeFileSync(filePath, contents);
+      // Yarn may update compatibility settings while installing. Preserve the developer's original
+      // configuration after packaging.
+      if (yarnConfig) {
+        fs.writeFileSync(yarnConfigPath, yarnConfig);
       }
     }
   }
