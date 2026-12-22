@@ -254,7 +254,7 @@ export function addError(error: unknown, options?: ErrorOptions): void {
  * Use `options.operationKey` to distinguish parallel operations sharing the same name.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function startOperation(name: string, options?: FeatureOperationOptions): void {
   callMonitored(() => {
@@ -269,7 +269,7 @@ export function startOperation(name: string, options?: FeatureOperationOptions):
  * Pass the same `name` (and `operationKey`, if any) that was used when starting the operation.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function succeedOperation(name: string, options?: FeatureOperationOptions): void {
   callMonitored(() => {
@@ -284,7 +284,7 @@ export function succeedOperation(name: string, options?: FeatureOperationOptions
  * Pass the same `name` (and `operationKey`, if any) that was used when starting the operation.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function failOperation(name: string, failureReason: FailureReason, options?: FeatureOperationOptions): void {
   callMonitored(() => {
@@ -298,7 +298,7 @@ export function failOperation(name: string, failureReason: FailureReason, option
  * early previews and will be removed in the next major release.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function startFeatureOperation(name: string, options?: FeatureOperationOptions): void {
   callMonitored(() => {
@@ -312,7 +312,7 @@ export function startFeatureOperation(name: string, options?: FeatureOperationOp
  * early previews and will be removed in the next major release.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function succeedFeatureOperation(name: string, options?: FeatureOperationOptions): void {
   callMonitored(() => {
@@ -326,7 +326,7 @@ export function succeedFeatureOperation(name: string, options?: FeatureOperation
  * early previews and will be removed in the next major release.
  *
  * @experimental This API is in preview and may change in future releases.
- * @see README "Operation Monitoring" for usage details.
+ * @see https://docs.datadoghq.com/real_user_monitoring/track_critical_operations/
  */
 export function failFeatureOperation(
   name: string,

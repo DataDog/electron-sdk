@@ -171,7 +171,7 @@ This is the first generally available release. It turns on execution context tra
 
 - 💥 [RUM-17543] rename allowedWebViewHosts → allowedRendererHosts and enforce host filtering (#181)
 
-`allowedWebViewHosts` renamed to `allowedRendererHosts` and is now **required**. Configure which renderer hosts are allowed to send data to the electron-sdk, see [documentation](https://github.com/DataDog/electron-sdk/#allowedrendererhosts-values).
+`allowedWebViewHosts` renamed to `allowedRendererHosts` and is now **required**. Configure which renderer hosts are allowed to send data to the electron-sdk, see [documentation](https://github.com/DataDog/electron-sdk/blob/v1.0.0/README.md#allowedrendererhosts-values).
 
 Add `allowedRendererHosts: ['*']` to your init() call to preserve previous behavior.
 

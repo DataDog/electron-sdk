@@ -195,7 +195,7 @@ test.describe('main-process fetch resource @integration', () => {
     expect(span.meta['_dd.execution_context.id']).toBe(mainContext.execution_context.id);
     expect(span.service).toBe('integration-test-app');
 
-    // Regression guard for double-instrumentation. Each app follows the README
+    // Regression guard for double-instrumentation. Each app follows the setup instructions
     // (`import '@datadog/electron-sdk/instrument'`) while also using a bundler plugin that injects
     // the instrumentation banner, so the instrumentation entry is evaluated twice (CJS banner +
     // ESM import). Without the idempotency guard, net.fetch is wrapped twice and emits duplicate

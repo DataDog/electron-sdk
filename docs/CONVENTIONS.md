@@ -10,9 +10,9 @@ flush, retention) without a concrete case it handles: list it as a follow-up wit
 ### Scope and Consistency
 
 A PR changes behavior only within its stated goal. When a change makes one API, track or component behave differently
-from its siblings, change the siblings the goal covers in the same PR, and document why the others differ (README, JSDoc
-or `docs/ARCHITECTURE.md`). When the general change is planned, track it in a follow-up ticket linked from that
-documentation.
+from its siblings, change the siblings the goal covers in the same PR, and document why the others differ (public
+docs, JSDoc or `docs/ARCHITECTURE.md`). When the general change is planned, track it in a follow-up ticket linked from
+that documentation.
 
 ### Single Responsibility
 
@@ -132,8 +132,8 @@ Reference an explicit PR or ticket when history matters. Update them when modify
 ### Public Docs
 
 - A PR documents only what is true once it lands; behavior shipped by a later PR is documented by that PR.
-- The README documents a feature once it is exposed to customers or enabled by default, with every option key. Don't
-  document test-only options.
+- A feature exposed to customers or enabled by default is documented in the public docs (DataDog/documentation), with
+  every option key. Don't document test-only options.
 
 ## File I/O
 
