@@ -22,6 +22,7 @@ export abstract class BatchProducer {
   /** Prefix used for generated batch file names. Subclasses may override. */
   protected fileNamePrefix = 'batch';
   private fileSequence = 0;
+  private writeFailureReported = false;
 
   protected constructor(config: BatchProducerConfig) {
     this.trackPath = config.trackPath;
@@ -34,8 +35,11 @@ export abstract class BatchProducer {
         await this.writeData(data);
       } catch (error) {
         // Disk write failure is an environment issue the SDK cannot fix (disk full, permissions):
-        // surface it to the customer and keep the queue alive.
-        display.error('Failed to write batch to disk', error);
+        // surface it to the customer once, because a full disk fails writes again soon after uploads free some space.
+        if (!this.writeFailureReported) {
+          this.writeFailureReported = true;
+          display.error('Failed to write batch to disk', error);
+        }
         // Preserve backlog cleanup on write failure (for example ENOSPC).
         await evictBatchFiles([this.trackPath]);
       }
