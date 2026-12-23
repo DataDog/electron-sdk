@@ -315,16 +315,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:25.9.13":
-  version: 25.9.13
-  resolution: "@types/node@npm:25.9.13"
-  dependencies:
-    undici-types: "npm:>=7.24.0 <7.24.7"
-  checksum: 10c0/a87a63d8edf3575f6a9f969e571b46f525c26a98fa37550da8072b1657bee4f9e05a006d6f5d416fbc22787aabba3b28a69b0f3bcabd9f14722c8be383d04ea5
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:^24.9.0":
+"@types/node@npm:24.19.5, @types/node@npm:^24.9.0":
   version: 24.19.5
   resolution: "@types/node@npm:24.19.5"
   dependencies:
@@ -560,7 +551,7 @@ __metadata:
     "@datadog/datadog-ci": "npm:5.30.0"
     "@datadog/electron-sdk": "portal:.."
     "@playwright/test": "npm:1.66.0"
-    "@types/node": "npm:25.9.13"
+    "@types/node": "npm:24.19.5"
     chokidar: "npm:6.0.1"
     concurrently: "npm:10.1.0"
     electron: "npm:42.11.16"

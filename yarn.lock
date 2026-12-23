@@ -120,7 +120,7 @@ __metadata:
     "@rollup/plugin-node-resolve": "npm:16.1.0"
     "@rollup/plugin-replace": "npm:6.1.0"
     "@rollup/plugin-typescript": "npm:12.4.0"
-    "@types/node": "npm:24.19.5"
+    "@types/node": "npm:22.20.8"
     "@vitest/coverage-v8": "npm:4.1.12"
     "@vitest/ui": "npm:4.1.12"
     concurrently: "npm:10.1.0"
@@ -1014,7 +1014,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:24.19.5, @types/node@npm:^24.9.0":
+"@types/node@npm:22.20.8":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
+  languageName: node
+  linkType: hard
+
+"@types/node@npm:^24.9.0":
   version: 24.19.5
   resolution: "@types/node@npm:24.19.5"
   dependencies:
@@ -3560,6 +3569,13 @@ __metadata:
   version: 7.24.6
   resolution: "undici-types@npm:7.24.6"
   checksum: 10c0/d9cd8befb643ac904615c280a095ba4240531f6bb4a5e75a22a7483630ca8d3f1016d2ab6ace6ceda1f63b3a2db2fe037fafe121d6917a0187573aa548ff78ca
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:~6.21.0":
+  version: 6.21.0
+  resolution: "undici-types@npm:6.21.0"
+  checksum: 10c0/c01ed51829b10aa72fc3ce64b747f8e74ae9b60eafa19a7b46ef624403508a54c526ffab06a14a26b3120d055e1104d7abe7c9017e83ced038ea5cf52f8d5e04
   languageName: node
   linkType: hard
 

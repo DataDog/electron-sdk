@@ -147,6 +147,46 @@ Always use latest stable versions for new dependencies. Check with:
 npm view <package>@latest version
 ```
 
+### Node versions
+
+Code runs on different Node versions depending on where it runs, so each setting follows its own reference. Each
+Electron release bundles a Node version, listed on [releases.electronjs.org](https://releases.electronjs.org).
+
+| Setting                                                         | Follows                                                                         | Today |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----- |
+| Dev and CI Node (`volta.node`, `Dockerfile`, Windows CI script) | Node major bundled in the pinned `electron` (root dev dependency), latest patch | 24    |
+| Root `@types/node` (SDK sources)                                | Node bundled in the oldest supported Electron (peer range)                      | 22.20 |
+| `@types/node` in `playground/` and integration apps             | Node bundled in that app's `electron` version                                   | 24    |
+
+- **Dev and CI Node** runs the tooling, the unit tests and the release workflow (`publish.yml` reads `volta.node`):
+  staying on Electron's Node major keeps unit tests close to production, while the latest patch keeps security fixes
+  that Electron's bundled Node may not have yet. Matching Electron's exact patch would not add API safety, which the
+  root `@types/node` provides. Use an LTS release: odd majors only get a few months of support, and tools such as
+  `node-gyp` exclude them.
+- **Root `@types/node`** decides which Node APIs the SDK sources can use. The SDK runs on every supported Electron, so
+  the types match the oldest one: a newer version would let TypeScript accept APIs missing for some customers.
+- **Apps' `@types/node`** decides which Node APIs an app can use, and each app runs on one Electron version.
+
+**When to bump the major version:**
+
+- Dev and CI Node: when the pinned `electron` bundles a new Node major, or when the current major nears its end of
+  life.
+- Root `@types/node`: when the `electron` peer range drops the oldest supported version.
+- Apps' `@types/node`: when the app's `electron` bundles a new Node major.
+
+Renovate only proposes versions within these limits (`allowedVersions` in `renovate.json`): bumping a major means
+updating this table and the matching `allowedVersions` together.
+
+**Updating the dev and CI Node:** Renovate opens a dedicated "node runtime" PR that bumps `volta.node`, the `Dockerfile`
+and `ci/windows/install-tools.ps1`. `check-node-version` checks that `volta.node`, the `Dockerfile`, the Windows script
+and the CI image match. Two steps stay manual on that branch:
+
+1. `check-node-version` fails until the CI image matches: run the manual `build-container-image` GitLab job, then set
+   `CI_IMAGE` in `.gitlab-ci.yml` to the image it built.
+2. Set `$expectedHash` in `ci/windows/install-tools.ps1` to the `node-v<version>-win-x64.zip` checksum from
+   `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. Windows jobs only run in the compatibility pipeline, after
+   merge, so a wrong hash would only show up there.
+
 ## RUM Events Schema Management
 
 Types auto-generated from [rum-events-format](https://github.com/DataDog/rum-events-format) submodule → `src/domain/rum/types/` (committed):

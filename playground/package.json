@@ -24,7 +24,7 @@
   "devDependencies": {
     "@datadog/datadog-ci": "5.30.0",
     "@playwright/test": "1.66.0",
-    "@types/node": "25.9.13",
+    "@types/node": "24.19.5",
     "chokidar": "6.0.1",
     "concurrently": "10.1.0",
     "electron": "42.11.16",
