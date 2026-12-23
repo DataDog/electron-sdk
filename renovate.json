@@ -56,9 +56,11 @@
       "enabled": false
     },
     {
-      "description": "Integration apps commit no lockfile (see e2e/integration/README.md): keep their updates on separate branches, and never generate or maintain one.",
+      "description": "Integration apps commit no lockfile (see e2e/integration/README.md): keep their updates on separate branches with distinct PR titles, and never generate or maintain one.",
       "matchFileNames": ["e2e/integration/apps/**/package.json"],
       "additionalBranchPrefix": "integration-apps-",
+      "commitMessageTopic": "integration apps dependency {{depName}}",
+      "group": { "commitMessageTopic": "integration apps {{{groupName}}}" },
       "skipArtifactsUpdate": true,
       "lockFileMaintenance": { "enabled": false }
     }
