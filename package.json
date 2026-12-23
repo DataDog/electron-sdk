@@ -115,7 +115,7 @@
     "test:compatibility:ci:generate": "node scripts/generate-compatibility-ci.ts"
   },
   "resolutions": {
-    "node-gyp": "12.4.0"
+    "node-gyp": "13.2.0"
   },
   "devDependencies": {
     "@datadog/browser-core": "7.21.0",
@@ -163,7 +163,7 @@
     "url": "git+https://github.com/DataDog/electron-sdk.git"
   },
   "volta": {
-    "node": "25.9.0",
+    "node": "24.24.0",
     "yarn": "4.19.0"
   },
   "lint-staged": {
