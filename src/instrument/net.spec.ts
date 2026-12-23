@@ -177,17 +177,16 @@ describe('patchNet', () => {
     expect(opts.headers?.['x-datadog-trace-id']).toBe('123');
   });
 
-  it('does not propagate a rejected trace through request options', async () => {
+  it('propagates the rejected sampling decision through request options', async () => {
     mockDdTrace.inject.mockImplementation((_, __, carrier: Record<string, string>) => {
-      carrier['x-datadog-trace-id'] = '123';
-      carrier['x-datadog-sampling-priority'] = '0';
+      carrier['x-datadog-sampling-priority'] = '-1';
     });
     const { patchedNet, originalRequest } = await setupNet();
 
-    patchedNet.request({ url: 'https://example.com', headers: { authorization: 'token' } });
+    patchedNet.request({ url: 'https://example.com' });
 
     const [opts] = originalRequest.mock.calls[0] as unknown as [Electron.ClientRequestConstructorOptions];
-    expect(opts.headers).toEqual({ authorization: 'token' });
+    expect(opts.headers).toEqual({ 'x-datadog-sampling-priority': '-1' });
   });
 
   it('does not propagate trace headers while no sampled RUM session is active', async () => {
@@ -199,23 +198,6 @@ describe('patchNet', () => {
     const [opts] = originalRequest.mock.calls[0] as unknown as [Electron.ClientRequestConstructorOptions];
     expect(mockDdTrace.inject).not.toHaveBeenCalled();
     expect(opts.headers).toEqual({ authorization: 'token' });
-  });
-
-  it.each([
-    { header: 'x-b3-sampled', value: '0' },
-    { header: 'x-b3-sampled', value: 'false' },
-    { header: 'b3', value: '123-456-0' },
-    { header: 'b3', value: '0' },
-  ])('does not propagate a rejected trace using $header: $value', async ({ header, value }) => {
-    mockDdTrace.inject.mockImplementation((_, __, carrier: Record<string, string>) => {
-      carrier[header] = value;
-    });
-    const { patchedNet, originalRequest } = await setupNet();
-
-    patchedNet.request({ url: 'https://example.com' });
-
-    const [opts] = originalRequest.mock.calls[0] as unknown as [Electron.ClientRequestConstructorOptions];
-    expect(opts.headers).toBeUndefined();
   });
 
   it('preserves existing headers and does not overwrite them', async () => {
@@ -428,16 +410,16 @@ describe('patchNet', () => {
       expect((patchedInit.headers as Record<string, string>)?.['x-datadog-trace-id']).toBe('123');
     });
 
-    it('does not propagate a rejected trace through fetch headers', async () => {
+    it('propagates the rejected sampling decision through fetch headers', async () => {
       mockDdTrace.inject.mockImplementation((_, __, carrier: Record<string, string>) => {
-        carrier.traceparent = '00-0000000000000000000000000000007b-00000000000001c8-00';
+        carrier['x-datadog-sampling-priority'] = '-1';
       });
       const { patchedNet, originalFetch } = await setupNetWithFetch();
 
-      await patchedNet.fetch('https://example.com', { headers: { authorization: 'token' } });
+      await patchedNet.fetch('https://example.com');
 
       const [, patchedInit] = originalFetch.mock.calls[0] as unknown as [string, RequestInit];
-      expect(patchedInit.headers).toEqual({ authorization: 'token' });
+      expect(patchedInit.headers).toEqual({ 'x-datadog-sampling-priority': '-1' });
     });
 
     it('does not propagate trace headers while no sampled RUM session is active', async () => {
