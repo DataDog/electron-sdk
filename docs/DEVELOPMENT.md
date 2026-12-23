@@ -180,13 +180,11 @@ updating this table and the matching `allowedVersions` together.
 **Updating the dev and CI Node:** Renovate opens a dedicated "node runtime" PR that bumps `volta.node`, the `Dockerfile`
 and `ci/windows/install-tools.ps1`. The `Dockerfile` builds from the internal mirror
 (`registry.ddbuild.io/images/mirror/node`) because CI runners cannot pull from Docker Hub. `check-node-version` checks
-that `volta.node`, the `Dockerfile`, the Windows script and the CI image match. Two steps stay manual on that branch:
+that all these versions and the CI image match, and that the Windows script's `$expectedHash` matches the checksum
+nodejs.org publishes. Two steps stay manual on that branch, and the check's errors say which one is missing:
 
-1. `check-node-version` fails until the CI image matches: run the manual `build-container-image` GitLab job, then set
-   `CI_IMAGE` in `.gitlab-ci.yml` to the image it built.
-2. Set `$expectedHash` in `ci/windows/install-tools.ps1` to the `node-v<version>-win-x64.zip` checksum from
-   `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. Windows jobs only run in the compatibility pipeline, after
-   merge, so a wrong hash would only show up there.
+1. Run the manual `build-container-image` GitLab job, then set `CI_IMAGE` in `.gitlab-ci.yml` to the image it built.
+2. Set `$expectedHash` in `ci/windows/install-tools.ps1` to the published checksum.
 
 ## RUM Events Schema Management
 
