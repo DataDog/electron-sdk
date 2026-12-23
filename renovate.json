@@ -84,6 +84,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "CI runners cannot pull from Docker Hub, so the Dockerfile uses the internal mirror, which Renovate cannot reach: track the Node version from Node releases instead.",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "FROM registry\\.ddbuild\\.io/images/mirror/node:(?<currentValue>\\d+\\.\\d+\\.\\d+)-bookworm-slim"
+      ],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    },
+    {
+      "customType": "regex",
       "description": "The Windows CI image installs Node from this script; keep it on the same version as the Dockerfile and volta.",
       "managerFilePatterns": ["/^ci/windows/install-tools\\.ps1$/"],
       "matchStrings": ["\\$nodeVersion = '(?<currentValue>[^']+)'"],

@@ -1,7 +1,7 @@
 const VERSION = /\d+\.\d+\.\d+/;
 
 export function readDockerNodeVersion(dockerfile: string): string {
-  const line = dockerfile.split('\n').find((candidate) => /^FROM node:\S+$/.test(candidate));
+  const line = dockerfile.split('\n').find((candidate) => /^FROM (\S+\/)?node:\S+$/.test(candidate));
   return extractVersion(line, 'Dockerfile');
 }
 

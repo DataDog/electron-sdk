@@ -6,6 +6,12 @@ describe('readDockerNodeVersion', () => {
     expect(readDockerNodeVersion('# comment\nFROM node:24.24.0-bookworm-slim\nRUN true\n')).toBe('24.24.0');
   });
 
+  it('reads the version from a mirrored node base image', () => {
+    expect(readDockerNodeVersion('FROM registry.ddbuild.io/images/mirror/node:24.24.0-bookworm-slim\n')).toBe(
+      '24.24.0'
+    );
+  });
+
   it('fails without a node base image', () => {
     expect(() => readDockerNodeVersion('FROM debian:bookworm\n')).toThrow('Dockerfile');
   });
