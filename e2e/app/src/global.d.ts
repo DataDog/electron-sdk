@@ -4,6 +4,7 @@ declare global {
   interface Window {
     e2eConfig?: {
       rumBrowserSdk: RumInitConfiguration;
+      electronPluginEnabled: boolean;
     };
     electronAPI: {
       generateTelemetryErrors: (count: number) => Promise<void>;

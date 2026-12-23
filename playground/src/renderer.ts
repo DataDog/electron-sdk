@@ -1,5 +1,6 @@
 import { datadogLogs } from '@datadog/browser-logs';
 import { datadogRum } from '@datadog/browser-rum';
+import { electronPlugin } from '@datadog/electron-sdk/renderer';
 import { generateError } from './renderer/generateError';
 
 interface DurationVitalOptions {
@@ -32,6 +33,7 @@ datadogRum.init({
   telemetrySampleRate: 100,
   telemetryConfigurationSampleRate: 100,
   telemetryUsageSampleRate: 100,
+  plugins: [electronPlugin()],
 });
 
 // The Logs SDK detects the same bridge and routes every log through the main process. In bridge mode

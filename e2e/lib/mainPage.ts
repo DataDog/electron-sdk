@@ -33,7 +33,7 @@ interface ElectronAppWindow {
     mainNetRequest: (url: string) => Promise<number>;
     mainNetFetch: (url: string) => Promise<number>;
     flushTransport: () => Promise<void>;
-    invoke: (channel: string) => Promise<unknown>;
+    invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
     setGlobalContext: (context: Record<string, unknown>) => Promise<void>;
     setGlobalContextProperty: (key: string, value: unknown) => Promise<void>;
     removeGlobalContextProperty: (key: string) => Promise<void>;
@@ -235,6 +235,17 @@ export class MainPage {
           (error: Error) => ({ error: error.message })
         ),
       channel
+    );
+  }
+
+  /** Invokes `channel` once per argument, all at once, and waits for every call to settle. */
+  async invokeConcurrently(channel: string, args: unknown[]): Promise<void> {
+    await this.page.evaluate(
+      ({ channel, args }) =>
+        Promise.allSettled(
+          args.map((arg) => (globalThis as unknown as ElectronAppWindow).electronAPI.invoke(channel, arg))
+        ),
+      { channel, args }
     );
   }
 

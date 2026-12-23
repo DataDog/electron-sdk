@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getBridgeConfig, setBridgeConfig } from './bridgeConfig';
+import { getBridgeOptions, setBridgeOptions } from './bridgeConfig';
 
 describe('bridgeConfig', () => {
   beforeEach(() => {
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('@datadog/electron-sdk:bridgeConfig')];
   });
 
-  it('returns no config until init publishes one', () => {
-    expect(getBridgeConfig()).toBeNull();
+  it('returns no options until init publishes them', () => {
+    expect(getBridgeOptions()).toBeNull();
   });
 
-  it('returns the value written by setBridgeConfig', () => {
-    setBridgeConfig({ defaultPrivacyLevel: 'allow', allowedRendererHosts: ['app.example.com'], capabilities: [] });
-    expect(getBridgeConfig()).toEqual({
+  it('returns the value written by setBridgeOptions', () => {
+    setBridgeOptions({ defaultPrivacyLevel: 'allow', allowedRendererHosts: ['app.example.com'], capabilities: [] });
+    expect(getBridgeOptions()).toEqual({
       defaultPrivacyLevel: 'allow',
       allowedRendererHosts: ['app.example.com'],
       capabilities: [],
@@ -20,16 +20,16 @@ describe('bridgeConfig', () => {
   });
 
   it('returns a copy so mutating the result does not corrupt the holder', () => {
-    setBridgeConfig({
+    setBridgeOptions({
       defaultPrivacyLevel: 'allow',
       allowedRendererHosts: ['app.example.com'],
       capabilities: ['profiles'],
     });
-    const config = getBridgeConfig()!;
+    const config = getBridgeOptions()!;
     config.allowedRendererHosts.push('evil.example.com');
     config.capabilities.push('evil');
     config.defaultPrivacyLevel = 'mask';
-    expect(getBridgeConfig()).toEqual({
+    expect(getBridgeOptions()).toEqual({
       defaultPrivacyLevel: 'allow',
       allowedRendererHosts: ['app.example.com'],
       capabilities: ['profiles'],
@@ -37,11 +37,11 @@ describe('bridgeConfig', () => {
   });
 
   it('shares state across separate module evaluations via the process global', async () => {
-    setBridgeConfig({ defaultPrivacyLevel: 'allow', allowedRendererHosts: ['a.com'], capabilities: [] });
+    setBridgeOptions({ defaultPrivacyLevel: 'allow', allowedRendererHosts: ['a.com'], capabilities: [] });
     // A fresh module evaluation must observe the value through the process-global holder,
     // not its own module-level state.
     vi.resetModules();
     const fresh = await import('./bridgeConfig');
-    expect(fresh.getBridgeConfig()?.allowedRendererHosts).toEqual(['a.com']);
+    expect(fresh.getBridgeOptions()?.allowedRendererHosts).toEqual(['a.com']);
   });
 });
