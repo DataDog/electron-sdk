@@ -89,7 +89,7 @@ they are only acceptable when one is planned. Watch for:
 
 ### Docs drift
 
-README, `docs/ARCHITECTURE.md`, and the PR description match the final code, not an earlier iteration of the PR.
+`docs/ARCHITECTURE.md` and the PR description match the final code, not an earlier iteration of the PR.
 
 ### Bundler and packager coverage
 

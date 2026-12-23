@@ -66,10 +66,9 @@ export class RendererProcessContexts {
   }
 
   private initRendererTracking(): void {
-    // Backfill webContents that already exist at this point — e.g. init() called after a window
-    // opened, a supported deferred-init flow (see README's "Deferred init caveat"). Only future ones
-    // would otherwise be seen: 'web-contents-created' fires once, at creation, so anything created
-    // before this listener is attached would never get an execution context.
+    // Backfill webContents that already exist at this point — e.g. init() called after a window opened, a
+    // supported deferred-init flow. Only future ones would otherwise be seen: 'web-contents-created' fires once,
+    // at creation, so anything created before this listener is attached would never get an execution context.
     for (const existing of webContentsModule.getAllWebContents()) {
       this.registerWebContents(existing);
     }

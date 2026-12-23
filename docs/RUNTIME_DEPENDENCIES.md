@@ -123,7 +123,7 @@ electron-builder and plain Electron Forge already do this by default when packag
 source. The main-process bundler configuration must still register the corresponding
 [`datadogVitePlugin()`](../src/entries/vite-plugin.ts) or
 [`DatadogWebpackPlugin`](../src/entries/webpack-plugin.ts); see the
-[bundler plugin examples](../README.md#bundler-plugins).
+[bundler plugin examples](https://docs.datadoghq.com/real_user_monitoring/setup/install/?platform=electron).
 
 ## Compatibility fallback
 

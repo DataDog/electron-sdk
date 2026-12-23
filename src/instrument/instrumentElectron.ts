@@ -5,7 +5,7 @@ import { registerBridgeConfigResponder } from './registerBridgeConfig';
 
 // Applied at most once per electron module. The instrumentation entry point can be evaluated twice
 // in the same process: bundler plugins inject a CJS banner that requires it (instrument.cjs) while
-// an app following the README also `import '@datadog/electron-sdk/instrument'` (instrument.mjs).
+// an app following the setup instructions also `import '@datadog/electron-sdk/instrument'` (instrument.mjs).
 // Node keeps CJS and ESM as separate module instances, so a module-level flag would not be shared.
 // The `electron` module is a native singleton shared by both copies, so we flag it directly —
 // without the guard the patches would wrap net twice (duplicate nested spans), wrap IPC handlers
