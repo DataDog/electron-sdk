@@ -1,6 +1,6 @@
 variables:
   CI_IMAGE_REPO: 'ci/${CI_PROJECT_NAME}'
-  CI_IMAGE: 'registry.ddbuild.io/ci/electron-sdk:v120778963-d70c392e@sha256:fbd772ca8047e7992bc030306e287e8c35d8cf5a5daba327c4024b5a4d009c4f' # https://gitlab.ddbuild.io/DataDog/electron-sdk/-/jobs/1800425126
+  CI_IMAGE: 'registry.ddbuild.io/ci/electron-sdk:v163971267-52110e05@sha256:5012a99066621442b2147907535079c35dd8655de25ce6755b39c3fb18e3fdc6' # https://gitlab.ddbuild.io/DataDog/electron-sdk/-/jobs/2413206974
   COMPATIBILITY_TESTS:
     value: 'false'
     options:
