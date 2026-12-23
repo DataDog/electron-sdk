@@ -63,6 +63,44 @@
       "group": { "commitMessageTopic": "integration apps {{{groupName}}}" },
       "skipArtifactsUpdate": true,
       "lockFileMaintenance": { "enabled": false }
+    },
+    {
+      "description": "Dev and CI Node stays on the Node major bundled in the pinned Electron (see docs/DEVELOPMENT.md#node-versions). Merging needs a CI image rebuild, so keep it out of the other groups.",
+      "matchPackageNames": ["node"],
+      "allowedVersions": "/^v?24\\./",
+      "groupName": "node runtime"
+    },
+    {
+      "description": "SDK sources can only use Node APIs available in the oldest supported Electron (see docs/DEVELOPMENT.md#node-versions).",
+      "matchPackageNames": ["@types/node"],
+      "matchFileNames": ["package.json"],
+      "allowedVersions": "<22.21"
+    },
+    {
+      "description": "Apps run on a single Electron version, so their Node types match its bundled Node (see docs/DEVELOPMENT.md#node-versions).",
+      "matchPackageNames": ["@types/node"],
+      "matchFileNames": ["playground/package.json", "e2e/integration/apps/**/package.json"],
+      "allowedVersions": "<25"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "CI runners cannot pull from Docker Hub, so the Dockerfile uses the internal mirror, which Renovate cannot reach: track the Node version from Node releases instead.",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "FROM registry\\.ddbuild\\.io/images/mirror/node:(?<currentValue>\\d+\\.\\d+\\.\\d+)-bookworm-slim"
+      ],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    },
+    {
+      "customType": "regex",
+      "description": "The Windows CI image installs Node from this script; keep it on the same version as the Dockerfile and volta.",
+      "managerFilePatterns": ["/^ci/windows/install-tools\\.ps1$/"],
+      "matchStrings": ["\\$nodeVersion = '(?<currentValue>[^']+)'"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
     }
   ]
 }

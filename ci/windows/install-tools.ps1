@@ -18,10 +18,10 @@ function Install-SignedExecutable {
 Install-SignedExecutable -Url 'https://aka.ms/vc14/vc_redist.x64.exe' `
     -Path 'C:\vc_redist.x64.exe' -Arguments @('/install', '/quiet', '/norestart')
 
-$nodeVersion = '25.9.0'
+$nodeVersion = '24.24.0'
 $nodeArchive = "node-v$nodeVersion-win-x64"
 Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$nodeVersion/$nodeArchive.zip" -OutFile C:\node.zip
-$expectedHash = '929552b8305effac843ba7b4270c437aefb702fc3fbd73fcd1bffd35d4ac284e'
+$expectedHash = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
 if ((Get-FileHash C:\node.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
     throw 'Node archive checksum mismatch'
 }
@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Git long-path configuration failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Git workspace configuration failed' }
 
 $actualNodeVersion = & node --version
-if ($LASTEXITCODE -ne 0 -or $actualNodeVersion -ne 'v25.9.0') { throw 'Node validation failed' }
+if ($LASTEXITCODE -ne 0 -or $actualNodeVersion -ne "v$nodeVersion") { throw 'Node validation failed' }
 $actualCorepackVersion = & corepack.cmd --version
 if ($LASTEXITCODE -ne 0 -or $actualCorepackVersion -ne '0.34.0') { throw 'Corepack validation failed' }
 $actualYarnVersion = & yarn.cmd --version
