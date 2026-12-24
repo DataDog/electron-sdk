@@ -22,10 +22,15 @@ export const environments: CompatibilityEnvironment[] = [
   { id: 'windows', runnerTags: ['windows-v2:2022'], job: windowsContainerJob },
 ];
 
+// The quota endpoint resolves to a private IP in CI, which the egress gateway rejects; reach it directly.
+export const quotaNoProxy =
+  'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}quota.browser-intake-datadoghq.com" no_proxy="${no_proxy:+$no_proxy,}quota.browser-intake-datadoghq.com"';
+
 function shellJob(testCommandPrefix: string[]): CompatibilityEnvironment['job'] {
   return (target) => ({
     variables: { npm_config_cache: '$CI_PROJECT_DIR/.npm-cache/$CI_JOB_ID' },
     script: [
+      quotaNoProxy,
       'mkdir -p logs',
       'set -o pipefail',
       'ELECTRON_SKIP_BINARY_DOWNLOAD=1 yarn install --immutable 2>&1 | tee logs/01-yarn-install.log',

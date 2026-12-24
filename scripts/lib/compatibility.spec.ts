@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { loadCompatibilityConfig, materializeApp } from './compatibility.ts';
-import { environments, generateCompatibilityCi, parseCompatibilityCiFilters } from './compatibilityCi.ts';
+import { environments, generateCompatibilityCi, parseCompatibilityCiFilters, quotaNoProxy } from './compatibilityCi.ts';
 
 it.each(['electron', 'electron-nightly'])(
   'materializes %s without changing the template or copying build artifacts',
@@ -68,6 +68,7 @@ it('generates structured jobs for every platform and preserves failure reporting
       npm_config_cache: '$CI_PROJECT_DIR/.npm-cache/$CI_JOB_ID',
     });
     expect(job.script).toEqual([
+      quotaNoProxy,
       'mkdir -p logs',
       'set -o pipefail',
       'ELECTRON_SKIP_BINARY_DOWNLOAD=1 yarn install --immutable 2>&1 | tee logs/01-yarn-install.log',

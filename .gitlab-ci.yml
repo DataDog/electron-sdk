@@ -115,6 +115,8 @@ e2e:
   extends: .regular-pipeline
   stage: test
   script:
+    # The quota endpoint resolves to a private IP in CI, which the egress gateway rejects; reach it directly.
+    - 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}quota.browser-intake-datadoghq.com" no_proxy="${no_proxy:+$no_proxy,}quota.browser-intake-datadoghq.com"'
     - yarn
     - yarn test:e2e:init
     - xvfb-run -a yarn test:e2e
