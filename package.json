@@ -118,8 +118,8 @@
     "node-gyp": "13.2.0"
   },
   "devDependencies": {
-    "@datadog/browser-core": "7.21.0",
-    "@datadog/js-core": "0.0.25",
+    "@datadog/browser-core": "7.22.0",
+    "@datadog/js-core": "0.0.26",
     "@electron/get": "5.1.0",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.0",

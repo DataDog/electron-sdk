@@ -97,12 +97,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@datadog/browser-core@npm:7.21.0":
-  version: 7.21.0
-  resolution: "@datadog/browser-core@npm:7.21.0"
+"@datadog/browser-core@npm:7.22.0":
+  version: 7.22.0
+  resolution: "@datadog/browser-core@npm:7.22.0"
   dependencies:
-    "@datadog/js-core": "npm:0.0.25"
-  checksum: 10c0/36a7b9e9f056369d915d0dcfe4e44f456dfd40e047ba9ac0e2e9d36060462f394fcf19734957c8e98a59643c94bbcbf322e0248dea3e633fb2fc8c3507017489
+    "@datadog/js-core": "npm:0.0.26"
+  checksum: 10c0/519368c3d96800cb4fc48758d6edabd83119b28ba8856cf354522aa9121785fb33e54b0a8945e4375c4f0ac9442181a67c411c0cef14a04099fd3ec7531830e2
   languageName: node
   linkType: hard
 
@@ -110,8 +110,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@datadog/electron-sdk@workspace:."
   dependencies:
-    "@datadog/browser-core": "npm:7.21.0"
-    "@datadog/js-core": "npm:0.0.25"
+    "@datadog/browser-core": "npm:7.22.0"
+    "@datadog/js-core": "npm:0.0.26"
     "@electron/get": "npm:5.1.0"
     "@eslint/js": "npm:10.0.1"
     "@playwright/test": "npm:1.66.0"
@@ -149,10 +149,10 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@datadog/js-core@npm:0.0.25":
-  version: 0.0.25
-  resolution: "@datadog/js-core@npm:0.0.25"
-  checksum: 10c0/248b13b2f4b03920b2d9e79a0ae72a71aec5944832d74cc62e9462ead97063d0e6ee484598a35cbf1bccdf6d1ef96a94a249aa36bb3671291dc3d4b5e628a247
+"@datadog/js-core@npm:0.0.26":
+  version: 0.0.26
+  resolution: "@datadog/js-core@npm:0.0.26"
+  checksum: 10c0/46c47d32db55a2503e0f77c7f1ef1bb16b9f6fb1b7335e078c31dfabc44a4b9284bfdfcc90ab26251f1a09f9363acbf63323276b90d6e99517b40e49dcc683da
   languageName: node
   linkType: hard
 
