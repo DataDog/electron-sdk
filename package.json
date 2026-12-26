@@ -132,7 +132,7 @@
     "@vitest/coverage-v8": "4.1.12",
     "@vitest/ui": "4.1.12",
     "concurrently": "10.1.0",
-    "electron": "42.11.16",
+    "electron": "45.8.2",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "eslint-plugin-prettier": "5.5.7",

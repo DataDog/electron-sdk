@@ -125,7 +125,7 @@ __metadata:
     "@vitest/ui": "npm:4.1.12"
     concurrently: "npm:10.1.0"
     dd-trace-electron: "npm:6.31.0"
-    electron: "npm:42.11.16"
+    electron: "npm:45.8.2"
     eslint: "npm:10.17.0"
     eslint-config-prettier: "npm:10.2.0"
     eslint-plugin-prettier: "npm:5.5.7"
@@ -1671,9 +1671,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"electron@npm:42.11.16":
-  version: 42.11.16
-  resolution: "electron@npm:42.11.16"
+"electron@npm:45.8.2":
+  version: 45.8.2
+  resolution: "electron@npm:45.8.2"
   dependencies:
     "@electron-internal/extract-zip": "npm:^1.0.1"
     "@electron/get": "npm:^5.0.0"
@@ -1681,7 +1681,7 @@ __metadata:
   bin:
     electron: cli.js
     install-electron: install.js
-  checksum: 10c0/461293d0115b223f86c04751edd95c956ee24b338b6216838e9dec4dd00e5de9da41d80176832b183872d9605b4dc09ea7dd4a4b09bdcd90b2337be1f43c0eeb
+  checksum: 10c0/b2611786e723c6c7a5e20fdf2d9ef5dd16dd31c764bb899d10d176254e6e88ec1ca01d0e0da2271df0d5d807eb103911320c9662fba5d28c7cd840f69cc957e4
   languageName: node
   linkType: hard
 
