@@ -17,12 +17,12 @@
     "package": "electron-vite build && electron-builder --dir --publish never"
   },
   "dependencies": {
-    "@datadog/browser-rum": "7.21.0",
+    "@datadog/browser-rum": "7.22.0",
     "@datadog/electron-sdk": "file:../../integration-sdk.tgz"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
-    "electron": "42.11.16",
+    "electron": "42.11.18",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "typescript": "5.9.3"

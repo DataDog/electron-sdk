@@ -17,20 +17,20 @@
     "package": "electron-forge package"
   },
   "dependencies": {
-    "@datadog/browser-rum": "7.21.0",
+    "@datadog/browser-rum": "7.22.0",
     "@datadog/electron-sdk": "file:../../integration-sdk.tgz"
   },
   "devDependencies": {
-    "@electron-forge/cli": "8.0.1",
-    "@electron-forge/plugin-webpack": "8.0.1",
+    "@electron-forge/cli": "8.1.2",
+    "@electron-forge/plugin-webpack": "8.1.2",
     "@types/node": "24.19.5",
     "@vercel/webpack-asset-relocator-loader": "1.11.0",
     "css-loader": "7.1.5",
-    "electron": "42.11.16",
+    "electron": "42.11.18",
     "node-loader": "2.1.0",
     "style-loader": "4.0.0",
     "ts-loader": "9.6.2",
     "typescript": "5.9.3",
-    "webpack": "5.113.0"
+    "webpack": "5.114.1"
   }
 }
