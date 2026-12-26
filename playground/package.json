@@ -22,7 +22,7 @@
     "node-gyp": "13.2.0"
   },
   "devDependencies": {
-    "@datadog/datadog-ci": "5.30.0",
+    "@datadog/datadog-ci": "6.0.0",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
     "chokidar": "6.0.1",
