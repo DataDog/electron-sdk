@@ -80,8 +80,8 @@ __metadata:
   linkType: hard
 
 "@electron/get@npm:^5.0.0":
-  version: 5.1.0
-  resolution: "@electron/get@npm:5.1.0"
+  version: 5.1.1
+  resolution: "@electron/get@npm:5.1.1"
   dependencies:
     debug: "npm:^4.1.1"
     env-paths: "npm:^3.0.0"
@@ -93,7 +93,7 @@ __metadata:
   dependenciesMeta:
     undici:
       optional: true
-  checksum: 10c0/50e037c7f64197a6efcd219a0796566422c3fec056134144530da4a15c8bfaa0c5e7233bcc0c9a56ccb1b4c5d86878da6911d237a527684d70619dfd7a3f9675
+  checksum: 10c0/a70430bf79ee760388f2fcca9112dc1d673c05c326c53c8de2972359a449083d2e52f224e873827afb4802bf5e922a016e553a9c3a266cabb53dea2d9a163521
   languageName: node
   linkType: hard
 
@@ -280,11 +280,11 @@ __metadata:
   linkType: hard
 
 "@opentelemetry/api-logs@npm:<1.0.0":
-  version: 0.223.2
-  resolution: "@opentelemetry/api-logs@npm:0.223.2"
+  version: 0.223.3
+  resolution: "@opentelemetry/api-logs@npm:0.223.3"
   dependencies:
     "@opentelemetry/api": "npm:^1.3.0"
-  checksum: 10c0/c8a22d23ba6e4f4bfee75c32c1d80af18812097ec0bdfb6b7dcac2470418037900fea0d2fe714b69b3c98cfeb1ef0eaf7737a63b232bfcc8396ab11612a254d7
+  checksum: 10c0/dda994112a7f7a7c33cde91386eb5f1fe44fab5bb93b0c1d548a683b8b7af54748c60c5c57476bffad1558d818519abecbb9dae3683e1582cb39e55030ab4d96
   languageName: node
   linkType: hard
 
