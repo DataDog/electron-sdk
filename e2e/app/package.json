@@ -19,7 +19,7 @@
     "node-gyp": "13.2.0"
   },
   "devDependencies": {
-    "electron": "42.11.16",
+    "electron": "42.11.18",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
