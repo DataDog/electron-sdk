@@ -1,4 +1,4 @@
-import { objectEntries, sanitize } from '@datadog/browser-core';
+import { isEmptyObject, objectEntries, sanitize } from '@datadog/browser-core';
 import { isIndexableObject } from '@datadog/js-core/util';
 import type { Context, GlobalContext } from './domain/customer-context';
 import type { AddDurationVitalOptions, DurationVitalOptions, RumCollection } from './domain/rum';
@@ -76,10 +76,46 @@ type GlobalContextApi = Pick<
 >;
 
 type TrackingConsentApi = Pick<TrackingConsentManager, 'update'>;
+type FeatureFlagApi = Pick<ReturnType<RumCollection['getApi']>, 'addFeatureFlagEvaluations'>;
 
 let durationVitalApi: DurationVitalApi | undefined;
 let globalContextApi: GlobalContextApi | undefined;
 let trackingConsentApi: TrackingConsentApi | undefined;
+let featureFlagApi: FeatureFlagApi | undefined;
+
+export function setFeatureFlagApi(api: FeatureFlagApi | undefined): void {
+  featureFlagApi = api;
+}
+
+/**
+ * Record already-evaluated feature flags on the main process's current RUM view and errors.
+ * Supplied keys are merged into the current evaluations, replacing the value for a repeated key.
+ * Each accepted batch updates the view once. Invalid keys are reported and ignored; an empty batch is a no-op.
+ * Use `trackFeatureFlagsForEvents` at init to include evaluations on resources and vitals too.
+ * Evaluations are cleared when the session ends. Renderer processes use the Browser RUM SDK's
+ * `addFeatureFlagEvaluation` and keep their own view-scoped evaluations.
+ *
+ * @example
+ * ```ts
+ * await init({ ...configuration });
+ * addFeatureFlagEvaluations({ new_search: true, checkout_variant: 'B' });
+ * ```
+ */
+export function addFeatureFlagEvaluations(evaluations: Record<string, unknown>): void {
+  callMonitored(() => {
+    // The shared telemetry schema uses the singular name for feature-flag evaluation usage.
+    addUsage({ feature: 'add-feature-flag-evaluation' });
+    if (!isIndexableObject(evaluations)) {
+      display.error('addFeatureFlagEvaluations: evaluations must be an object. The evaluations will be ignored.');
+      return;
+    }
+    const validEvaluations = Object.fromEntries(
+      objectEntries(evaluations).filter(([key]) => validateContextKey('addFeatureFlagEvaluations', key))
+    );
+    if (isEmptyObject(validEvaluations)) return;
+    featureFlagApi?.addFeatureFlagEvaluations(sanitize(validEvaluations) as Record<string, unknown>);
+  });
+}
 
 export function setDurationVitalApi(api: DurationVitalApi | undefined): void {
   durationVitalApi = api;
@@ -227,7 +263,7 @@ export function clearGlobalContext(): void {
   });
 }
 
-function validateContextKey(method: GlobalContextMethod, key: unknown): key is string {
+function validateContextKey(method: GlobalContextMethod | 'addFeatureFlagEvaluations', key: unknown): key is string {
   if (!isValidString(key) || key !== key.trim()) {
     display.error(
       `${method}: key cannot be empty, blank, or have leading or trailing whitespace. The attribute will be ignored.`

@@ -43,6 +43,7 @@ import {
   addError,
   logger,
   type LogStatus,
+  addFeatureFlagEvaluations,
   _flushTransport,
   stopSession,
   getInternalContext,
@@ -279,6 +280,10 @@ void app.whenReady().then(async () => {
 
   ipcMain.handle('setGlobalContext', (_event, context: Record<string, unknown>) => {
     setGlobalContext(context);
+  });
+
+  ipcMain.handle('addFeatureFlagEvaluations', (_event, evaluations: Record<string, unknown>) => {
+    addFeatureFlagEvaluations(evaluations);
   });
 
   ipcMain.handle('setGlobalContextProperty', (_event, key: string, value: unknown) => {

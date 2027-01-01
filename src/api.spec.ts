@@ -4,6 +4,7 @@ const { addUsage, display, rumApi, globalContextApi } = vi.hoisted(() => ({
   addUsage: vi.fn(),
   display: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
   rumApi: {
+    addFeatureFlagEvaluations: vi.fn<(evaluations: Record<string, unknown>) => void>(),
     addDurationVital: vi.fn(),
     startDurationVital: vi.fn(),
     stopDurationVital: vi.fn(),
@@ -24,6 +25,8 @@ vi.mock('./domain/telemetry', () => ({
 vi.mock('./tools/display', () => ({ display }));
 
 import {
+  addFeatureFlagEvaluations,
+  setFeatureFlagApi,
   addDurationVital,
   clearGlobalContext,
   getGlobalContext,
@@ -36,7 +39,74 @@ import {
   stopDurationVital,
 } from './api';
 
-describe.sequential('duration vital public API', () => {
+describe('feature flag public API', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setFeatureFlagApi(undefined);
+  });
+
+  it('ignores calls before initialization and reports usage without the flag values', () => {
+    expect(() => addFeatureFlagEvaluations({ search: true, theme: 'dark' })).not.toThrow();
+    expect(rumApi.addFeatureFlagEvaluations).not.toHaveBeenCalled();
+    expect(addUsage).toHaveBeenCalledExactlyOnceWith({ feature: 'add-feature-flag-evaluation' });
+  });
+
+  it.each([null, undefined, [], 'search', 42])('rejects invalid batches: %j', (evaluations) => {
+    setFeatureFlagApi(rumApi);
+    addFeatureFlagEvaluations(evaluations as unknown as Record<string, unknown>);
+    expect(display.error).toHaveBeenCalledOnce();
+    expect(rumApi.addFeatureFlagEvaluations).not.toHaveBeenCalled();
+    expect(addUsage).toHaveBeenCalledExactlyOnceWith({ feature: 'add-feature-flag-evaluation' });
+  });
+
+  it.each(['', ' ', ' padded '])('rejects a batch with an invalid key: %j', (key) => {
+    setFeatureFlagApi(rumApi);
+    addFeatureFlagEvaluations({ [key]: true });
+    expect(display.error).toHaveBeenCalledOnce();
+    expect(rumApi.addFeatureFlagEvaluations).not.toHaveBeenCalled();
+    expect(addUsage).toHaveBeenCalledExactlyOnceWith({ feature: 'add-feature-flag-evaluation' });
+  });
+
+  it('forwards valid entries together while reporting invalid keys', () => {
+    setFeatureFlagApi(rumApi);
+    addFeatureFlagEvaluations({ search: true, ' padded ': false, theme: 'dark' });
+
+    expect(display.error).toHaveBeenCalledOnce();
+    expect(rumApi.addFeatureFlagEvaluations).toHaveBeenCalledExactlyOnceWith({ search: true, theme: 'dark' });
+    expect(addUsage).toHaveBeenCalledExactlyOnceWith({ feature: 'add-feature-flag-evaluation' });
+  });
+
+  it('ignores empty batches', () => {
+    setFeatureFlagApi(rumApi);
+    addFeatureFlagEvaluations({});
+
+    expect(display.error).not.toHaveBeenCalled();
+    expect(rumApi.addFeatureFlagEvaluations).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes the batch into a copy that can be serialized', () => {
+    setFeatureFlagApi(rumApi);
+    const value: Record<string, unknown> = { variant: 'dark' };
+    value.self = value;
+    const evaluations = { theme: value };
+    addFeatureFlagEvaluations(evaluations);
+    value.variant = 'light';
+
+    const [sanitized] = rumApi.addFeatureFlagEvaluations.mock.calls[0];
+    expect(sanitized).not.toBe(evaluations);
+    expect(sanitized).toMatchObject({ theme: { variant: 'dark' } });
+    expect(() => JSON.stringify(sanitized)).not.toThrow();
+  });
+
+  it('preserves JSON values including falsy values in the same batch', () => {
+    setFeatureFlagApi(rumApi);
+    const evaluations = { disabled: false, zero: 0, empty: '', missing: null };
+    addFeatureFlagEvaluations(evaluations);
+    expect(rumApi.addFeatureFlagEvaluations).toHaveBeenCalledExactlyOnceWith(evaluations);
+  });
+});
+
+describe('duration vital public API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setDurationVitalApi(undefined);
@@ -156,7 +226,7 @@ describe.sequential('duration vital public API', () => {
   });
 });
 
-describe.sequential('global context public API', () => {
+describe('global context public API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setGlobalContextApi(globalContextApi);
@@ -282,7 +352,7 @@ describe.sequential('global context public API', () => {
   });
 });
 
-describe.sequential('tracking consent public API', () => {
+describe('tracking consent public API', () => {
   let api: typeof import('./api');
   const manager = { update: vi.fn() };
 
